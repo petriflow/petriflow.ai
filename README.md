@@ -185,6 +185,11 @@ return `400` for invalid requests, `404` for unknown or expired batches, `409` f
 limits, `422` for validation failures, and `503` when validation, batch capacity, or upload capacity is unavailable. They are not
 authenticated; deployment infrastructure must protect them.
 
+## Security
+
+The server has no authentication and compiles user-supplied Groovy. Read [SECURITY.md](SECURITY.md) before exposing it,
+and report vulnerabilities privately as described there.
+
 ## Learn More
 
 - [Petriflow](https://github.com/petriflow/petriflow)
