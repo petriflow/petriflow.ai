@@ -1,4 +1,4 @@
-import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {pino} from "pino";
@@ -75,23 +75,48 @@ test("installs the checked-in snapshot including binary assets", () => {
   }
 });
 
-test("warns when the snapshot version is already installed and keeps the stored files", () => {
+test("replaces a stale stored copy of the same version, so a new image's snapshot files are served", () => {
   withSnapshot((snapshotPath, storage) => {
-    storage.installVersion("1.2.3", releaseFiles);
-    const warnings: Array<{context: unknown; message: string}> = [];
-    const logger = {warn: (context: unknown, message: string) => warnings.push({context, message})};
-    setLogger(logger as unknown as Parameters<typeof setLogger>[0]);
+    // Older image: same version number, no components file, an old overview and a since-removed file.
+    storage.installVersion("1.2.3", {...releaseFiles, "overview.md": "old overview", "examples/removed.xml": "<old />"});
+    writeFileSync(path.join(snapshotPath, "components-definitions.json"), "{}");
+    const info: Array<{context: unknown; message: string}> = [];
+    setLogger({info: (context: unknown, message: string) => info.push({context, message})} as unknown as Parameters<typeof setLogger>[0]);
 
     try {
       const manifest = new PetriflowSnapshotService(snapshotPath, storage).install();
 
       expect(manifest.version).toBe("1.2.3");
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0].message).toMatch(/already installed/i);
-      expect(warnings[0].context).toMatchObject({version: "1.2.3"});
+      expect(storage.readVersionFile("1.2.3", "overview.md")).toBe("Petriflow overview");
+      expect(storage.readVersionFile("1.2.3", "components-definitions.json")).toBe("{}");
+      expect(storage.readVersionFile("1.2.3", "examples/removed.xml")).toBeUndefined();
+      expect(storage.hasVersion("1.2.3")).toBe(true);
+      expect(info).toHaveLength(1);
+      expect(info[0].message).toMatch(/replaced/i);
     } finally {
       setLogger(pino({level: "silent"}));
     }
+  });
+});
+
+test("keeps the stored copy when the replacement snapshot is invalid", () => {
+  withSnapshot((snapshotPath, storage) => {
+    storage.installVersion("1.2.3", {...releaseFiles, "overview.md": "old overview"});
+    rmSync(path.join(snapshotPath, "petriflow.schema.xsd"));
+
+    expect(() => new PetriflowSnapshotService(snapshotPath, storage).install()).toThrow(/schema/i);
+    expect(storage.readVersionFile("1.2.3", "overview.md")).toBe("old overview");
+  });
+});
+
+test("installing the same snapshot twice leaves one complete copy", () => {
+  withSnapshot((snapshotPath, storage) => {
+    const service = new PetriflowSnapshotService(snapshotPath, storage);
+    service.install();
+    service.install();
+
+    expect(storage.listInstalledVersions()).toEqual(["1.2.3"]);
+    expect(readdirSync(storage.storagePath).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
   });
 });
 

@@ -106,5 +106,7 @@ synchronization reports (`downloadedVersions`, `failedVersions`).
 2. Pull the image and restart with the same volume.
 3. Check `/health`, then call `list_versions` from a client to confirm the expected language version.
 
-Installed versions are immutable, so an upgrade adds data rather than rewriting it. `LOCAL` deployments always use the
-image's snapshot; `storage/` may still hold versions from an earlier `REMOTE` run, which `LOCAL` ignores.
+`REMOTE` installs are immutable, so an upgrade adds data rather than rewriting it. `LOCAL` deployments always use the
+image's snapshot and replace a stored copy of the same version at startup (logged as `Petriflow snapshot replaced the
+stored copy of the same version`); `storage/` may still hold other versions from an earlier `REMOTE` run, which
+`LOCAL` ignores.

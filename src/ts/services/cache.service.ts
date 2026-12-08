@@ -1,15 +1,16 @@
 import path from "node:path";
 import * as fs from "node:fs";
+import {getLogger} from "./logger.service";
 import {getSingleton} from "./singleton-registry.service";
 
 
 const DATA_CACHE = path.join(__dirname, "cache.json");
 
 /**
- * Service that provides a simple persistent key-value cache backed by files on disk.
+ * Service that provides a simple persistent key-value cache backed by a file on disk.
  *
- * Data entries are stored as JSON in a single file ({@link DATA_CACHE}), while larger
- * or file-oriented values can be stored as individual files under {@link FILE_CACHE}.
+ * Data entries are stored as JSON in a single file ({@link DATA_CACHE}). The cache only holds
+ * values that can be fetched again, so a damaged file is ignored instead of stopping the server.
  */
 export class CacheService {
 
@@ -19,8 +20,14 @@ export class CacheService {
   constructor(cacheFile = DATA_CACHE) {
     this.cacheFile = cacheFile;
     this._cache = {};
-    if (fs.existsSync(this.cacheFile)) {
-      this._cache = JSON.parse(fs.readFileSync(this.cacheFile, "utf-8"));
+    try {
+      const stored: unknown = JSON.parse(fs.readFileSync(this.cacheFile, "utf-8"));
+      if (stored && typeof stored === "object" && !Array.isArray(stored)) this._cache = stored;
+    } catch (error) {
+      // A missing file is the normal first start; anything else is a damaged file and is dropped.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        getLogger().warn({err: error, file: this.cacheFile}, "Ignoring unreadable cache file");
+      }
     }
   }
 
@@ -54,7 +61,7 @@ export class CacheService {
    */
   set(key: string, value: any): void {
     this._cache[key] = value;
-    fs.writeFileSync(this.cacheFile, JSON.stringify(this._cache));
+    this.save();
   }
 
   /**
@@ -64,7 +71,14 @@ export class CacheService {
    */
   delete(key: string): void {
     delete this._cache[key];
-    fs.writeFileSync(this.cacheFile, JSON.stringify(this._cache));
+    this.save();
+  }
+
+  /** Writes through a temporary file, so a crash cannot leave a half-written cache behind. */
+  private save(): void {
+    const temporaryFile = `${this.cacheFile}.tmp`;
+    fs.writeFileSync(temporaryFile, JSON.stringify(this._cache));
+    fs.renameSync(temporaryFile, this.cacheFile);
   }
 
 }

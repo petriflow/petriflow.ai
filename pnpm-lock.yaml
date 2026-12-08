@@ -172,9 +172,6 @@ importers:
       '@fastify/static':
         specifier: ^10.1.4
         version: 10.1.4
-      '@xmldom/xmldom':
-        specifier: ^0.9.12
-        version: 0.9.12
       fastify:
         specifier: ^5.12.5
         version: 5.12.5
@@ -920,10 +917,6 @@ packages:
     peerDependencies:
       xmcp: '>=1.0.0'
       zod: ^3.25.76 || ^4.0.0
-
-  '@xmldom/xmldom@0.9.12':
-    resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
-    engines: {node: '>=14.6'}
 
   abbrev@5.0.0:
     resolution: {integrity: sha512-/XrFJgzQQQHpti1raDJC6m4ws6aNktmjBlhk8Fdlk7LwCEuDoieEJJY9OFHjfiFJFFRM2tK+Ky/IsfbbmlMu1w==}
@@ -2322,8 +2315,6 @@ snapshots:
       - '@typescript/native-preview'
       - postcss
       - webpack
-
-  '@xmldom/xmldom@0.9.12': {}
 
   abbrev@5.0.0: {}
 

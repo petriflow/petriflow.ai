@@ -1,4 +1,4 @@
-import {isValidAppId, parseProcessIdentifier} from "./process-identifier";
+import {isValidSegment, parseProcessIdentifier} from "./process-identifier";
 
 export interface AppManifestMetadata {
   appId: string;
@@ -46,7 +46,7 @@ function caseRefField(id: string, values: string[]): string[] {
 }
 
 function validateManifestInput(input: AppManifestInput): void {
-  if (!isValidAppId(input.appId)) {
+  if (!isValidSegment(input.appId)) {
     throw new Error(`Application id "${input.appId}" is not valid. It must match [A-Za-z0-9][A-Za-z0-9._-]*.`);
   }
 

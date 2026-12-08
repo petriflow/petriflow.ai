@@ -43,14 +43,18 @@ export interface CompiledFunction {
  * (also the comma-separated multi-reference form). The `f`/`t` accessor is
  * used only for Petriflow references, so it is safe to rewrite them to typed
  * local declarations that static compilation can resolve.
+ *
+ * The lookbehind makes a match start only at the beginning of a word. Without
+ * it the engine retries every position inside a long word and takes quadratic
+ * time, which freezes the whole server on a large action.
  */
-const FIELD_REF_RE = /(\w+)\s*:\s*([ft])\.\w+\s*[,;]?/g;
+const FIELD_REF_RE = /(?<![\w$])(\w+)\s*:\s*([ft])\.\w+\s*[,;]?/g;
 
 /**
  * Matches a single field/transition identifier reference in a label.
  * Used to extract the referenced ids for the field-existence check.
  */
-const FIELD_REF_ID_RE = /(\w+)\s*:\s*([ft])\.(\w+)/g;
+const FIELD_REF_ID_RE = /(?<![\w$])(\w+)\s*:\s*([ft])\.(\w+)/g;
 
 /** A parsed field/transition reference: `{name, kind, id}`. */
 export interface FieldReference {
@@ -108,11 +112,26 @@ interface PendingRequest {
   reject: (err: Error) => void;
 }
 
+export interface ActionValidationServiceOptions {
+  /** Longest time the daemon may take for one request before it is killed and restarted. */
+  timeoutMs?: number;
+  /** Most requests allowed to wait for the daemon; further ones are refused. */
+  maxQueue?: number;
+}
+
 export class ActionValidationService {
   private _daemon: ChildProcessWithoutNullStreams | null = null;
   private _queue: PendingRequest[] = [];
   private _buffer = "";
-  private _starting: Promise<void> | null = null;
+  private _starting: Promise<ChildProcessWithoutNullStreams> | null = null;
+  private _timer: NodeJS.Timeout | null = null;
+  private readonly timeoutMs: number;
+  private readonly maxQueue: number;
+
+  constructor({timeoutMs = 30_000, maxQueue = 100}: ActionValidationServiceOptions = {}) {
+    this.timeoutMs = timeoutMs;
+    this.maxQueue = maxQueue;
+  }
 
   /**
    * Validates a single action definition (Groovy code). Field references are
@@ -145,29 +164,39 @@ export class ActionValidationService {
     return this._request({function: body});
   }
 
+  /** Stops the daemon and fails the requests that are still waiting. */
+  close(): void {
+    const daemon = this._daemon;
+    this._daemon = null;
+    this._failAll(new Error("Groovy validator daemon exited (closed)"));
+    daemon?.kill();
+  }
+
   private async _request(request: Record<string, unknown>): Promise<ActionValidationResult> {
-    await this._ensureDaemon();
-    const daemon = this._daemon!;
+    if (this._queue.length >= this.maxQueue) {
+      throw new Error("Groovy validator is busy; retry later");
+    }
+    const daemon = await this._ensureDaemon();
 
     return new Promise<ActionValidationResult>((resolve, reject) => {
       this._queue.push({resolve, reject});
+      if (this._queue.length === 1) this._arm();
       daemon.stdin.write(JSON.stringify(request) + "\n");
     });
   }
 
-  private async _ensureDaemon(): Promise<void> {
+  private _ensureDaemon(): Promise<ChildProcessWithoutNullStreams> {
     if (this._daemon && !this._daemon.killed) {
-      return;
+      return Promise.resolve(this._daemon);
     }
-    if (this._starting) {
-      return this._starting;
-    }
-    this._starting = this._spawn();
-    await this._starting;
-    this._starting = null;
+    // A failed start is not remembered: the next request tries again.
+    this._starting ??= this._spawn().finally(() => {
+      this._starting = null;
+    });
+    return this._starting;
   }
 
-  private _spawn(): Promise<void> {
+  private _spawn(): Promise<ChildProcessWithoutNullStreams> {
     return new Promise((resolve, reject) => {
       const groovyDir = findGroovyDir();
       const validatorPath = path.join(groovyDir, "Validator.groovy");
@@ -179,25 +208,53 @@ export class ActionValidationService {
 
       this._daemon = daemon;
       this._buffer = "";
+      // A daemon that was replaced (after a timeout) may still report late; ignore it.
+      const current = () => this._daemon === daemon;
 
-      daemon.stdout.on("data", (chunk: Buffer) => this._onData(chunk.toString()));
+      // Decode here: a multi-byte character can be split across two chunks.
+      daemon.stdout.setEncoding("utf8");
+      daemon.stdout.on("data", (chunk: string) => {
+        if (current()) this._onData(chunk);
+      });
       daemon.stderr.on("data", (chunk: Buffer) => {
         getLogger().warn(`[groovy-validator] ${chunk.toString().trim()}`);
       });
+      daemon.stdin.on("error", (err) => {
+        getLogger().error(`Groovy validator stdin error: ${err.message}`);
+        if (current()) this._failAll(err);
+      });
       daemon.on("error", (err) => {
         getLogger().error(`Groovy validator daemon error: ${err.message}`);
-        this._failAll(err);
-        this._daemon = null;
+        if (current()) {
+          this._daemon = null;
+          this._failAll(err);
+        }
+        reject(err);
       });
       daemon.on("exit", (code) => {
         getLogger().warn(`Groovy validator daemon exited with code ${code}`);
-        this._failAll(new Error(`Groovy validator daemon exited (code ${code})`));
-        this._daemon = null;
+        if (current()) {
+          this._daemon = null;
+          this._failAll(new Error(`Groovy validator daemon exited (code ${code})`));
+        }
       });
 
       // Consider the daemon ready once it has spawned without an immediate error.
-      daemon.once("spawn", () => resolve());
+      daemon.once("spawn", () => resolve(daemon));
     });
+  }
+
+  /** Times the request at the head of the queue; the daemon handles them one at a time. */
+  private _arm(): void {
+    if (this._timer) clearTimeout(this._timer);
+    this._timer = this._queue.length === 0 ? null : setTimeout(() => {
+      getLogger().error(`Groovy validator did not answer within ${this.timeoutMs} ms; restarting it`);
+      const daemon = this._daemon;
+      this._daemon = null;
+      this._failAll(new Error(`Groovy validator timed out after ${this.timeoutMs} ms`));
+      daemon?.kill();
+    }, this.timeoutMs);
+    this._timer?.unref();
   }
 
   private _onData(data: string): void {
@@ -215,6 +272,7 @@ export class ActionValidationService {
 
   private _handleResponse(line: string): void {
     const pending = this._queue.shift();
+    this._arm();
     if (!pending) {
       getLogger().warn(`[groovy-validator] Unexpected response with no pending request: ${line}`);
       return;
@@ -234,6 +292,7 @@ export class ActionValidationService {
   private _failAll(err: Error): void {
     const queue = this._queue;
     this._queue = [];
+    this._arm();
     for (const pending of queue) {
       pending.reject(err);
     }

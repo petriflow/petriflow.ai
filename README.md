@@ -76,8 +76,9 @@ In `LOCAL` mode (the default), the server installs the single checked-in snapsho
 makes no GitHub requests. The snapshot includes `manifest.json` and the same schema, overview, actions, components,
 elements, and examples files as a release archive. In `REMOTE` mode, startup checks releases from
 `petriflow/petriflow` and installs missing assets named `petriflow-vX.Y.Z.zip`; `POST /admin/petriflow/sync` is
-available in REMOTE mode and returns HTTP 409 in LOCAL mode. Installed releases are immutable and are not deleted or
-overwritten.
+available in REMOTE mode and returns HTTP 409 in LOCAL mode. Releases installed by `REMOTE` synchronization are immutable and are
+not deleted or overwritten; in `LOCAL` mode the checked-in snapshot replaces a stored copy of the same version at
+startup.
 
 REMOTE is opt-in while `petriflow/petriflow` releases do not publish ZIP assets yet: until they do, a REMOTE server
 finds versions but cannot install their data. A release archive may also include `components-definitions.json`; it is
@@ -102,6 +103,10 @@ unused functions.
 
 `validate_action` compiles a single action's Groovy code against the Petriflow DSL in a persistent Groovy daemon. See
 `src/groovy/README.md` for details.
+
+Action code is only compiled, never run, and the validator rejects every annotation in it (`@ASTTest`, `@Grab`, …)
+because annotations can run code inside the compiler. A request that the Groovy daemon does not answer within 30
+seconds restarts the daemon.
 
 > `libxmljs5` is a native addon and must be compiled on install and present at runtime (see `Dockerfile`). The
 > `action-validation` rule additionally requires a JVM + Groovy at runtime.
@@ -174,9 +179,10 @@ incremental uploads, use a batch. `validate=true` works on both the one-shot end
 
 Batches are kept in memory for 30 minutes after the last successful upload, are lost on restart, and are not shared
 between replicas. Limits are 5 MiB per file, 100 files per request, 16 KiB per field, 100 processes and 50 MiB
-(including the manifest) per application, at most 10 open batches, and 200 MiB retained across batches. The endpoints
+(including the manifest) per application, at most 10 open batches, 200 MiB retained across batches, and 3 uploads
+buffered at the same time. The endpoints
 return `400` for invalid requests, `404` for unknown or expired batches, `409` for duplicate process ids, `413` for
-limits, `422` for validation failures, and `503` when validation or batch capacity is unavailable. They are not
+limits, `422` for validation failures, and `503` when validation, batch capacity, or upload capacity is unavailable. They are not
 authenticated; deployment infrastructure must protect them.
 
 ## Learn More

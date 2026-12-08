@@ -1,5 +1,5 @@
 import {parseXml} from "libxmljs5";
-import {getSchemaXsd} from "./schema.service";
+import petriflowDataService from "./petriflow-data.service";
 import {getLogger} from "./logger.service";
 import {getSingleton} from "./singleton-registry.service";
 
@@ -45,8 +45,9 @@ export interface ValidationOptions {
  * A single semantic validation rule.
  *
  * Implement `validate` to inspect the parsed DOM and return zero or more issues.
- * Rules run only after the document is well-formed and schema-valid, so they can
- * safely assume a correctly-shaped document.
+ * Rules run once the document is well-formed, even when it failed the XSD check, so
+ * that one report lists every problem. They must therefore not assume a valid shape;
+ * a rule that throws is reported as an issue and the remaining rules still run.
  */
 export interface ValidationRule {
   /** Unique rule identifier, used to label produced issues. */
@@ -62,20 +63,6 @@ export interface ValidationRule {
    */
   validate(doc: ReturnType<typeof parseXml>, ctx: ValidationContext): ValidationIssue[] | Promise<ValidationIssue[]>;
 }
-
-/**
- * Maps libxml2 schema validation error codes to a short plain-English description.
- * Used as a suffix when the libxml message alone would be ambiguous.
- */
-const XSD_ERROR_DESCRIPTIONS: Record<number, string> = {
-  1824: "value is not valid for its declared type",
-  1825: "invalid whitespace/structure value",
-  1868: "undeclared element",
-  1871: "element missing or not expected at this position",
-};
-
-/** Codes from libxml2 that indicate a warning rather than an error. */
-const WARNING_CODES = new Set<number>();
 
 export class ValidationService {
   private readonly _rules = new Map<string, ValidationRule>();
@@ -129,14 +116,14 @@ export class ValidationService {
     }
 
     // --- 2. XSD schema validation ---
-    const xsd = await getSchemaXsd(version);
+    const xsd = petriflowDataService.getSchemaXsd(version);
     const schemaDoc = parseXml(xsd);
     doc.validate(schemaDoc);
 
     for (const e of doc.validationErrors) {
       issues.push({
         rule: "xsd",
-        severity: WARNING_CODES.has(e.code ?? -1) ? "warning" : "error",
+        severity: "error",
         message: this.describeXsdError(e as {message?: string; code?: number; line?: number; column?: number}),
         line: e.line ?? undefined,
         column: e.column ?? undefined
@@ -166,21 +153,9 @@ export class ValidationService {
   }
 
   private describeXsdError(e: {message?: string; code?: number; line?: number; column?: number}): string {
-    const code = e.code ?? -1;
-    const base = e.message?.trim();
-    const parts: string[] = [];
-    if (base) {
-      parts.push(base);
-    }
-    const short = XSD_ERROR_DESCRIPTIONS[code];
-    if (!base && short) {
-      parts.push(short);
-    }
+    const message = e.message?.trim() || `schema validation error (code ${e.code ?? -1})`;
     const location = this.formatLocation(e.line, e.column);
-    if (location) {
-      parts.push(`at ${location}`);
-    }
-    return parts.join(" ") || `schema validation error (code ${code})`;
+    return location ? `${message} at ${location}` : message;
   }
 
   private formatLocation(line?: number, column?: number): string {

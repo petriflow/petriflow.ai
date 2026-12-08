@@ -1,8 +1,8 @@
 import path from "node:path";
-import {strToU8, zipSync} from "fflate";
+import {strToU8, Zip, ZipDeflate} from "fflate";
 import {parseXml, type Element} from "libxmljs5";
 import {generateAppManifest, type AppManifestMetadata} from "./app-manifest.service";
-import {isValidAppId, parseProcessIdentifier, type ProcessIdentifier} from "./process-identifier";
+import {isValidSegment, parseProcessIdentifier, type ProcessIdentifier} from "./process-identifier";
 
 export const PACKAGE_LIMITS = {
   maxFileBytes: 5 * 1024 * 1024,
@@ -11,6 +11,7 @@ export const PACKAGE_LIMITS = {
   maxFieldBytes: 16 * 1024,
   maxBatches: 10,
   maxRetainedBytes: 200 * 1024 * 1024,
+  maxConcurrentUploads: 3,
   batchTtlMs: 30 * 60 * 1000,
 } as const;
 
@@ -50,6 +51,40 @@ export interface ApplicationPackageInput {
 
 export interface ApplicationPackageLimits {
   maxPackageBytes: number;
+}
+
+/** Lets other requests run; used between the heavy synchronous steps of packaging. */
+export const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+const ZIP_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Zips the entries on the main thread, one megabyte at a time, giving the event loop a turn after
+ * each chunk. A one-shot `zipSync` of a 50 MiB package blocks every other request for over a second.
+ */
+async function zipEntries(entries: Record<string, Uint8Array>): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let failure: Error | null = null;
+  const zip = new Zip((error, chunk) => {
+    if (error) failure = error;
+    else chunks.push(chunk);
+  });
+
+  for (const [name, data] of Object.entries(entries)) {
+    const file = new ZipDeflate(name, {level: 6});
+    zip.add(file);
+    let offset = 0;
+    do {
+      const end = Math.min(offset + ZIP_CHUNK_BYTES, data.length);
+      file.push(data.subarray(offset, end), end >= data.length);
+      offset = end;
+      await yieldToEventLoop();
+    } while (offset < data.length);
+  }
+  zip.end();
+
+  if (failure) throw failure;
+  return Buffer.concat(chunks);
 }
 
 const XML_OPTIONS = {noent: false, dtdload: false, nonet: true} as const;
@@ -138,7 +173,7 @@ export function parseManifestXml(content: Buffer): ApplicationManifest {
   if (!appId) {
     throw new PackageError("manifest.xml must contain a non-empty app_id", 400);
   }
-  if (!isValidAppId(appId)) {
+  if (!isValidSegment(appId)) {
     throw new PackageError(`manifest.xml app_id "${appId}" is not a valid application id`, 400);
   }
 
@@ -173,7 +208,7 @@ export function parseManifestXml(content: Buffer): ApplicationManifest {
 
 /** Validates that a process id is scoped to the expected application. */
 export function assertProcessBelongsToApp(processId: string, appId: string): ProcessIdentifier {
-  if (!isValidAppId(appId)) {
+  if (!isValidSegment(appId)) {
     throw new PackageError(`Application id "${appId}" is not valid`, 400);
   }
 
@@ -208,10 +243,10 @@ function uniqueProcessIds(processes: ProcessXmlFile[]): string[] {
 }
 
 /** Builds the application ZIP from a provided or generated manifest. */
-export function buildApplicationPackage(
+export async function buildApplicationPackage(
   input: ApplicationPackageInput,
   limits: ApplicationPackageLimits = PACKAGE_LIMITS,
-): ApplicationPackage {
+): Promise<ApplicationPackage> {
   if (input.processes.length === 0) {
     throw new PackageError("At least one process XML file is required", 400);
   }
@@ -222,7 +257,7 @@ export function buildApplicationPackage(
   }
 
   const appId = input.manifest?.appId ?? input.metadata!.appId;
-  if (!appId || !isValidAppId(appId)) {
+  if (!appId || !isValidSegment(appId)) {
     throw new PackageError(`Application id "${appId ?? ""}" is not valid`, 400);
   }
 
@@ -261,15 +296,13 @@ export function buildApplicationPackage(
     throw new PackageError("Application package exceeds the size limit", 413);
   }
 
-  const entries: Record<string, Uint8Array> = {
-    "manifest.xml": new Uint8Array(manifestContent),
-  };
+  const entries: Record<string, Uint8Array> = {"manifest.xml": manifestContent};
   for (const process of processEntries) {
-    entries[process.entry] = new Uint8Array(process.content);
+    entries[process.entry] = process.content;
   }
 
   return {
-    archive: Buffer.from(zipSync(entries, {level: 6})),
+    archive: await zipEntries(entries),
     manifestXml,
     processIds,
   };

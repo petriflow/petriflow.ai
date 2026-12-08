@@ -31,12 +31,12 @@ export class PetriflowSnapshotService {
     const manifest = this.readManifest(manifestPath);
     const relativePaths = this.listSnapshotFiles();
     validateReleasePaths(relativePaths, "Petriflow snapshot");
-    const installed = this.fileStorage.installVersionFromDirectory(manifest.version, this.snapshotPath, relativePaths);
-    if (!installed) {
-      getLogger().warn(
-        {version: manifest.version},
-        "Petriflow snapshot version is already installed; using the stored files",
-      );
+    // The checked-in snapshot is the source of truth in LOCAL mode. A copy stored by an older image
+    // (for example on a mounted volume) can have the same version number but fewer files.
+    const replacing = this.fileStorage.hasVersion(manifest.version);
+    this.fileStorage.installVersionFromDirectory(manifest.version, this.snapshotPath, relativePaths, {replace: true});
+    if (replacing) {
+      getLogger().info({version: manifest.version}, "Petriflow snapshot replaced the stored copy of the same version");
     }
     return manifest;
   }

@@ -64,7 +64,10 @@ Return convention:
   endpoint authentication.
 - `storage.service.ts` persists extracted release files under a versioned directory rooted at
   `StorageService.STORAGE_PATH` (`__dirname/storage`). A version becomes available only after a complete atomic install.
-  Installed releases are immutable: synchronization does not overwrite or delete them.
+  Releases installed by REMOTE synchronization are immutable: synchronization does not overwrite or delete them. The
+  LOCAL snapshot is the exception: `installVersionFromDirectory(..., {replace: true})` swaps a stored copy of the same
+  version for the snapshot files, because an older image may have stored the same version number with fewer files.
+  `getVersionFilePath` is the only path-safety check for release files; do not duplicate it elsewhere.
 - `cache.service.ts` is only for cache data (including release version metadata); release files belong in
   `storage.service.ts`.
 - Tools and resources resolve `"latest"` through the active version catalog. `list_versions` no longer needs to be
@@ -84,13 +87,15 @@ Return convention:
 - `PORT` defaults to `3000`; `HOST` defaults to `127.0.0.1` for local use. The Docker image sets `HOST=0.0.0.0` so
   published container ports are reachable.
 - Application packaging endpoints live under `/applications/package` and use `@fastify/multipart`. Limits are defined in
-  `PACKAGE_LIMITS`; batch state is in memory only. Deployment infrastructure owns authentication for these endpoints, as
+  `PACKAGE_LIMITS`; batch state is in memory only. Each upload is buffered, so at most
+  `PACKAGE_LIMITS.maxConcurrentUploads` POST requests run at once and the rest get 503. Deployment infrastructure owns authentication for these endpoints, as
   it does for `POST /admin/petriflow/sync`.
 
 ## Services
 
 - `src/ts/services/cache.service.ts` — file-backed key-value cache singleton; the default file is `cache.json` under
-  `__dirname`. It is for metadata/cache values, not release files.
+  `__dirname`. It is for metadata/cache values, not release files. Writes go through a temporary file and a rename, and
+  a damaged file is ignored (logged) instead of stopping startup.
 - `src/ts/services/storage.service.ts` — versioned release-file storage with atomic install and read/list helpers. Its
   production path is intentionally unchanged.
 - `src/ts/services/release-sync.service.ts` — GitHub release listing, SemVer latest selection, ZIP validation,
@@ -111,8 +116,9 @@ Return convention:
   ids must be `<appId>/<processId>`. Optional NAE fields (`imports`, `dependencies`, `assets`, `app_meta`) are not
   generated yet.
 - `src/ts/services/app-packaging.service.ts` — parses uploaded manifest/process XML, extracts process ids, enforces
-  `PACKAGE_LIMITS`, and builds the application ZIP with `fflate`. Processes are written under
-  `processes/<appId>/<processId>.xml`; plain or mismatched process ids are rejected.
+  `PACKAGE_LIMITS`, and builds the application ZIP with `fflate`'s streaming `Zip`, one megabyte at a time with a turn
+  for the event loop after each chunk (a one-shot `zipSync` blocks every request for over a second). Processes are
+  written under `processes/<appId>/<processId>.xml`; plain or mismatched process ids are rejected.
 - `src/ts/services/process-identifier.ts` — shared parser for plain process ids and `<appId>/<processId>` ids, used by
   packaging and the `valid-process-identifier` rule.
 - `src/ts/services/package-batch.service.ts` — process-local in-memory packaging batches with a sliding TTL. Batches are
@@ -121,15 +127,18 @@ Return convention:
   completion must not fetch from GitHub.
 - `src/ts/services/logger.service.ts` — `getLogger()` returns the process-shared logger and `setLogger()` updates it;
   call `getLogger()` rather than capturing a module-local logger binding.
-- `src/ts/services/utils.ts` — latest-version helper.
-- `src/ts/services/schema.service.ts` — `getSchemaXsd(version)` delegates to `PetriflowDataService` (used by
-  `get_schema` tool and `ValidationService`).
 - `src/ts/services/validation.service.ts` — `ValidationService` singleton (default export). `validate(xml, version)`
   runs: well-formedness → XSD validation (`libxmljs5`) → registered semantic rules. Rules are registered at startup in
   `src/ts/index.ts`.
 - `src/ts/services/action-validation.service.ts` — action/function compilation through a persistent Groovy subprocess.
-  Pure reference helpers can be tested directly; daemon tests should use a fake child process rather than require
-  Groovy.
+  Requests are answered in order; the head request has a 30 s timeout (the daemon is killed and restarted), at most 100
+  may wait, a failed start is retried on the next request, and `close()` stops the daemon. Field-reference regexes
+  start with a lookbehind so they stay linear on long words; keep it. `Validator.groovy` first parses the source
+  without running transformations and rejects every annotation (compile-time code execution through `@ASTTest` or
+  `@Grab`), and `test/services/action-validation.groovy.test.ts` runs the real daemon to prove it (skipped without
+  Groovy).
+  Pure reference helpers can be tested directly; daemon-protocol tests use a fake child process, and only the
+  dedicated real-daemon test file may require Groovy (it skips itself when `groovy` is missing).
 - `src/groovy/lib/ActionDelegate.groovy` is generated from `netgrif/application-engine` (pinned `NAE_REF` in
   `src/groovy/tools/generate-delegate.groovy`, currently `v7.1.0`); never edit it by hand. Regenerate with
   `groovy src/groovy/tools/generate-delegate.groovy`, or `--source <file>` for a local NAE checkout and `--check` to

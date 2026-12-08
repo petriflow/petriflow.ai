@@ -1,8 +1,7 @@
 import {expect, test} from "vitest";
 import {
   classifyProcessIdentifier,
-  isValidAppId,
-  isValidPlainProcessId,
+  isValidSegment,
   parseProcessIdentifier,
 } from "../../src/ts/services/process-identifier";
 
@@ -27,24 +26,21 @@ test("rejects malformed scoped process identifiers", () => {
   }
 });
 
-test("accepts safe plain identifiers without an application context", () => {
-  expect(isValidPlainProcessId("invoice")).toBe(true);
-  expect(isValidPlainProcessId("new_model-5")).toBe(true);
-  expect(isValidPlainProcessId("2invoice")).toBe(true);
-  expect(isValidPlainProcessId("")).toBe(false);
-  expect(isValidPlainProcessId("_invoice")).toBe(false);
-  expect(isValidPlainProcessId("with/slash")).toBe(false);
-  expect(isValidPlainProcessId("with space")).toBe(false);
+test("accepts safe plain identifiers and application ids as safe segments", () => {
+  expect(isValidSegment("invoice")).toBe(true);
+  expect(isValidSegment("new_model-5")).toBe(true);
+  expect(isValidSegment("2invoice")).toBe(true);
+  expect(isValidSegment("")).toBe(false);
+  expect(isValidSegment("_invoice")).toBe(false);
+  expect(isValidSegment("with/slash")).toBe(false);
+  expect(isValidSegment("with space")).toBe(false);
 });
 
-test("validates application ids as safe folder names", () => {
-  expect(isValidAppId("app")).toBe(true);
-  expect(isValidAppId("Objednavky")).toBe(true);
-  expect(isValidAppId("my-app.v2")).toBe(true);
-  expect(isValidAppId("")).toBe(false);
-  expect(isValidAppId("-app")).toBe(false);
-  expect(isValidAppId("app/sub")).toBe(false);
-  expect(isValidAppId("app name")).toBe(false);
+test("rejects segments that are unsafe as folder names", () => {
+  for (const value of ["-app", "app/sub", "app name", "..", "../app", "app\\sub"]) {
+    expect(isValidSegment(value), value).toBe(false);
+  }
+  expect(isValidSegment("my-app.v2")).toBe(true);
 });
 
 test("classifies plain and scoped identifiers", () => {

@@ -55,8 +55,8 @@ carries. To refresh it:
 
 1. Replace the files with a complete, verified Petriflow release dataset.
 2. Update `version` and `releaseDate` in `manifest.json`.
-3. Bump the version even when only contents changed — installed versions are immutable, and an unchanged version is
-   not reinstalled.
+3. Bump the version when the dataset is a new Petriflow release. An unchanged version number is fine for a content
+   fix: `LOCAL` startup replaces a stored copy of the same version with the snapshot files.
 
 A missing or invalid snapshot stops startup in `LOCAL` mode; there is no remote fallback.
 

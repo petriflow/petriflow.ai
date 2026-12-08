@@ -1,12 +1,12 @@
 import {z} from "zod";
 import {InferSchema} from "xmcp";
 import {generateAppManifest} from "../services/app-manifest.service";
-import {APP_ID_PATTERN} from "../services/process-identifier";
+import {SAFE_SEGMENT_PATTERN} from "../services/process-identifier";
 import {withToolFeatureFlag} from "../services/feature-flags.service";
 
 export const schema = {
   appId: z.string().trim().min(1)
-    .regex(APP_ID_PATTERN, "Application id must match [A-Za-z0-9][A-Za-z0-9._-]*")
+    .regex(SAFE_SEGMENT_PATTERN, "Application id must match [A-Za-z0-9][A-Za-z0-9._-]*")
     .describe("Unique application identifier (app_id); also the processes/ subfolder name"),
   name: z.string().trim().min(1).describe("Application display name"),
   version: z.string().trim().min(1).describe("Application version, for example 1.0.0"),

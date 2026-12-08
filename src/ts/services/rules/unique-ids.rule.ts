@@ -16,7 +16,7 @@ export const uniqueIdsRule: ValidationRule = {
 
     // Locate a given tag's immediate <id> child and check for duplicates.
     const check = (tag: string) => {
-      const seen = new Map<string, string>();
+      const seen = new Set<string>();
       const nodes = doc.find(`/*[local-name()='document']/*[local-name()='${tag}']`);
       nodes.forEach(node => {
         const idNode = (node as any).find?.("./*[local-name()='id']")?.[0];
@@ -33,10 +33,10 @@ export const uniqueIdsRule: ValidationRule = {
           issues.push({
             rule: this.name,
             severity: "error",
-            message: `Duplicate <${tag}> id "${id}" (previous one at ${seen.get(id)}). <${tag}> ids must be unique across the document.`
+            message: `Duplicate <${tag}> id "${id}". <${tag}> ids must be unique across the document.`
           });
         } else {
-          seen.set(id, "an earlier position");
+          seen.add(id);
         }
       });
     };

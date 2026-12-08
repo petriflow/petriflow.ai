@@ -3,7 +3,7 @@ import {beforeEach, expect, test, vi} from "vitest";
 
 const {getSchemaXsd} = vi.hoisted(() => ({getSchemaXsd: vi.fn()}));
 
-vi.mock("../../src/ts/services/schema.service", () => ({getSchemaXsd}));
+vi.mock("../../src/ts/services/petriflow-data.service", () => ({default: {getSchemaXsd}}));
 
 import {ValidationService} from "../../src/ts/services/validation.service";
 
@@ -20,7 +20,7 @@ const schema = `
 `;
 
 beforeEach(() => {
-  getSchemaXsd.mockReset().mockResolvedValue(schema);
+  getSchemaXsd.mockReset().mockReturnValue(schema);
 });
 
 test("rejects malformed XML without loading an XSD or running semantic rules", async () => {

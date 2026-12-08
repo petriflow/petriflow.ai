@@ -70,6 +70,11 @@ image. Outside the image, a missing runtime surfaces as a tool error, not a vali
 
 Use it for the body of a `<function>` or an action `definition`, not for the enclosing XML.
 
+Action code is only compiled, never run, but the Groovy compiler itself can run code that an annotation names. The
+validator therefore rejects **every annotation** with `Annotations are not allowed in Petriflow actions: @Name`.
+Petriflow actions do not need them. A request the daemon does not answer within 30 seconds fails and the daemon is
+restarted; when more than 100 requests are already waiting, new ones are refused with a "busy" error.
+
 ## Reading the results
 
 - `valid: true` with an empty `issues` list means the document passed every enabled stage.

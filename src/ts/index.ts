@@ -7,6 +7,7 @@ import cache from "./services/cache.service";
 import {setLogger} from "./services/logger.service";
 import {featureFlags, knownToolNames} from "./services/feature-flags.service";
 import validationService from "./services/validation.service";
+import actionValidationService from "./services/action-validation.service";
 import {getEnabledRules, rules} from "./services/rules";
 import releaseSyncService from "./services/release-sync.service";
 import petriflowSnapshotService from "./services/petriflow-snapshot.service";
@@ -46,6 +47,7 @@ const publicDir = [path.join(__dirname, 'public'), path.join(__dirname, '../publ
 
 
 app.get("/health", async () => ({status: "ok"}));
+app.addHook("onClose", async () => actionValidationService.close());
 app.post("/mcp", xmcpHandler);
 app.get("/mcp", xmcpHandler);
 registerPetriflowSyncRoute(app, releaseSyncService, {syncEnabled: petriflowMode === "REMOTE"});

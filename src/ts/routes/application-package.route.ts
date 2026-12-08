@@ -5,13 +5,14 @@ import {
   assertProcessBelongsToApp,
   buildApplicationPackage,
   PACKAGE_LIMITS,
+  yieldToEventLoop,
   PackageError,
   parseManifestXml,
   parseProcessXml,
   type ApplicationManifest,
   type ProcessXmlFile,
 } from "../services/app-packaging.service";
-import {isValidAppId} from "../services/process-identifier";
+import {isValidSegment} from "../services/process-identifier";
 import {PackageBatchStore, type PackageBatch} from "../services/package-batch.service";
 import validationService, {type ValidationResult} from "../services/validation.service";
 import petriflowVersionService from "../services/petriflow-version.service";
@@ -23,6 +24,8 @@ export interface ApplicationPackageRouteOptions {
   maxFieldBytes?: number;
   maxBatches?: number;
   maxRetainedBytes?: number;
+  /** Requests that may buffer an upload at once; each can hold up to `maxPackageBytes` in memory. */
+  maxConcurrentUploads?: number;
   sweepIntervalMs?: number;
   validateProcess?: (xml: string, appId?: string) => Promise<ValidationResult>;
 }
@@ -92,7 +95,7 @@ function optionalField(fields: Record<string, string>, name: string): string | u
 
 function metadataFromFields(fields: Record<string, string>): AppManifestMetadata {
   const appId = requiredField(fields, "appId");
-  if (!isValidAppId(appId)) {
+  if (!isValidSegment(appId)) {
     throw new PackageError(`Application id "${appId}" is not valid`, 400);
   }
 
@@ -138,8 +141,14 @@ function resolveSource(form: UploadedForm, allowProcesses: boolean): ResolvedSou
   return {metadata: metadataFromFields(form.fields), processFiles};
 }
 
-function parseProcesses(files: UploadedFile[]): ProcessXmlFile[] {
-  return files.map(file => parseProcessXml(file.filename, file.content));
+/** Parsing a 5 MiB file blocks for ~100 ms, so other requests get a turn between files. */
+async function parseProcesses(files: UploadedFile[]): Promise<ProcessXmlFile[]> {
+  const processes: ProcessXmlFile[] = [];
+  for (const file of files) {
+    processes.push(parseProcessXml(file.filename, file.content));
+    await yieldToEventLoop();
+  }
+  return processes;
 }
 
 /** Aggregated result of validating the uploaded processes. */
@@ -226,6 +235,7 @@ export function registerApplicationPackageRoutes(
     maxFieldBytes: options.maxFieldBytes ?? PACKAGE_LIMITS.maxFieldBytes,
     maxBatches: options.maxBatches ?? PACKAGE_LIMITS.maxBatches,
     maxRetainedBytes: options.maxRetainedBytes ?? PACKAGE_LIMITS.maxRetainedBytes,
+    maxConcurrentUploads: options.maxConcurrentUploads ?? PACKAGE_LIMITS.maxConcurrentUploads,
   };
   const batchStore = store ?? new PackageBatchStore({
     maxProcesses: limits.maxProcesses,
@@ -256,7 +266,25 @@ export function registerApplicationPackageRoutes(
     });
   }
 
-  app.post("/applications/package", async (request, reply) => {
+  // Uploads are buffered in memory, so the number of requests doing that at once is capped.
+  let activeUploads = 0;
+  const limited = (handler: (request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) =>
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (activeUploads >= limits.maxConcurrentUploads) {
+        return reply.code(503).send({
+          status: "error",
+          error: "Too many uploads in progress; retry later",
+        });
+      }
+      activeUploads++;
+      try {
+        return await handler(request, reply);
+      } finally {
+        activeUploads--;
+      }
+    };
+
+  app.post("/applications/package", limited(async (request, reply) => {
     try {
       const form = await readForm(request, limits.maxPackageBytes, limits.maxFieldBytes);
       const source = resolveSource(form, true);
@@ -265,7 +293,7 @@ export function registerApplicationPackageRoutes(
         throw new PackageError("At least one process XML file is required", 400);
       }
 
-      const processes = parseProcesses(source.processFiles);
+      const processes = await parseProcesses(source.processFiles);
       const appId = source.manifest?.appId ?? source.metadata?.appId;
       if (validationEnabled) {
         const report = await validateProcesses(processes, validateProcess, appId);
@@ -274,7 +302,7 @@ export function registerApplicationPackageRoutes(
         }
       }
 
-      const pkg = buildApplicationPackage({
+      const pkg = await buildApplicationPackage({
         manifest: source.manifest,
         metadata: source.metadata,
         processes,
@@ -283,9 +311,9 @@ export function registerApplicationPackageRoutes(
     } catch (error) {
       return sendError(reply, error);
     }
-  });
+  }));
 
-  app.post("/applications/package/batches", async (request, reply) => {
+  app.post("/applications/package/batches", limited(async (request, reply) => {
     try {
       const form = await readForm(request, limits.maxPackageBytes, limits.maxFieldBytes);
       const source = resolveSource(form, false);
@@ -299,9 +327,9 @@ export function registerApplicationPackageRoutes(
     } catch (error) {
       return sendError(reply, error);
     }
-  });
+  }));
 
-  app.post("/applications/package/batches/:batchId/processes", async (request, reply) => {
+  app.post("/applications/package/batches/:batchId/processes", limited(async (request, reply) => {
     const {batchId} = request.params as { batchId: string };
     try {
       const batch = batchStore.touch(batchId);
@@ -322,7 +350,7 @@ export function registerApplicationPackageRoutes(
         throw new PackageError("Packaging batch has no application id", 400);
       }
 
-      const processes = parseProcesses(form.files);
+      const processes = await parseProcesses(form.files);
       if (batch.validationEnabled) {
         const report = await validateProcesses(processes, validateProcess, appId);
         if (report.invalid) {
@@ -341,9 +369,9 @@ export function registerApplicationPackageRoutes(
     } catch (error) {
       return sendError(reply, error);
     }
-  });
+  }));
 
-  app.post("/applications/package/batches/:batchId/complete", async (request, reply) => {
+  app.post("/applications/package/batches/:batchId/complete", limited(async (request, reply) => {
     const {batchId} = request.params as { batchId: string };
     try {
       const batch = batchStore.get(batchId);
@@ -351,7 +379,7 @@ export function registerApplicationPackageRoutes(
         throw new PackageError("Packaging batch not found or expired", 404);
       }
 
-      const pkg = buildApplicationPackage({
+      const pkg = await buildApplicationPackage({
         manifest: batch.manifest,
         metadata: batch.metadata,
         processes: batch.processes,
@@ -361,7 +389,7 @@ export function registerApplicationPackageRoutes(
     } catch (error) {
       return sendError(reply, error);
     }
-  });
+  }));
 
   app.delete("/applications/package/batches/:batchId", async (request, reply) => {
     const {batchId} = request.params as { batchId: string };

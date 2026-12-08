@@ -44,7 +44,10 @@ Both live next to the built server (`__dirname`), which is `/app` in the contain
 | `storage/<version>/` | Installed Petriflow release files, marked complete by a `.complete` file | Yes, but slow |
 | `cache.json` | Version list, latest stable version | Yes |
 
-Installed versions are immutable: synchronization never overwrites or deletes a complete version directory. In Docker,
+Versions installed by `REMOTE` synchronization are immutable: synchronization never overwrites or deletes a complete
+version directory. `LOCAL` startup is the exception and replaces a stored copy of the snapshot's version with the
+snapshot files, so an upgraded image is never served stale data from an old volume. A damaged `cache.json` is
+ignored and rebuilt. In Docker,
 mount a named volume at `/app/storage`; `pnpm build` deletes and recreates `dist`, which removes a local storage
 directory.
 

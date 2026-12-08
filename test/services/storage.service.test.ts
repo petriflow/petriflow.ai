@@ -69,6 +69,26 @@ test("rejects unsafe paths when installing from a directory", () => {
   }
 });
 
+test("replaces an installed release from a directory only when asked to", () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-storage-replace-"));
+  try {
+    const sourcePath = path.join(directory, "snapshot");
+    mkdirSync(sourcePath);
+    writeFileSync(path.join(sourcePath, "overview.md"), "new");
+    const storage = new StorageService(path.join(directory, "storage"));
+    storage.installVersion("1.2.3", {"overview.md": "old", "stale.txt": "stale"});
+
+    expect(storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"])).toBe(false);
+    expect(storage.readVersionFile("1.2.3", "overview.md")).toBe("old");
+
+    expect(storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true})).toBe(true);
+    expect(storage.readVersionFile("1.2.3", "overview.md")).toBe("new");
+    expect(storage.readVersionFile("1.2.3", "stale.txt")).toBeUndefined();
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
 test("does not overwrite an installed release", () => {
   withStorage((storage) => {
     storage.installVersion("1.2.3", {"overview.md": "original"});

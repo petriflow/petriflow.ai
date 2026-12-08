@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The Groovy action validator no longer runs code from the action while compiling. Annotations such as `@ASTTest` and
+  `@Grab` execute inside the Groovy compiler, so `validate_action`, `validate_process` and packaging with
+  `validate=true` could be used to run commands on the server. Every annotation is now rejected before compilation
+  starts (`Annotations are not allowed in Petriflow actions: @Name`).
+
+### Fixed
+
+- Action validation no longer hangs forever when `groovy` is not installed (the failed start is now reported and
+  retried on the next request), and no longer freezes the whole server on a long action: the field-reference regexes
+  were quadratic on long words.
+- A request the Groovy daemon does not answer within 30 seconds restarts the daemon; at most 100 requests may wait. A
+  deeply nested action (`StackOverflowError`) is reported as an error instead of killing the daemon and failing every
+  queued request. Multi-byte characters split across output chunks are decoded correctly, and a write error on the
+  daemon's stdin no longer crashes the server.
+- `LOCAL` startup replaces a stored copy of the snapshot's version with the snapshot files. An upgraded image used with
+  an old `/app/storage` volume kept serving the old files, for example no `components-definitions.json`, so
+  `list_components` was empty.
+- Packaging no longer blocks the server while zipping and parsing: the ZIP is built in 1 MiB steps with a turn for
+  other requests in between, and uploaded files are parsed one per turn. At most 3 uploads are buffered at once;
+  further ones get `503`.
+- A damaged `cache.json` is ignored instead of stopping startup, and the cache file is written atomically.
+
+### Changed
+
+- The stripped `ActionDelegate` is compiled once when the Groovy daemon starts instead of for every action, about 4.8
+  times faster on the bundled examples with identical results.
+- Removed the unused `@xmldom/xmldom` dependency, unused storage helpers (`FileType`, `read`, `write`, `delete`),
+  three duplicate release path checks (`StorageService` is the one guard), the `utils` and `schema.service` wrappers,
+  and dead XSD severity logic.
+
 ## [1.1.2] - 2026-11-20
 
 ### Added

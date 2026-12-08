@@ -1,9 +1,17 @@
 import groovy.json.JsonSlurper
 import groovy.json.JsonOutput
 import groovy.transform.Field
+import org.codehaus.groovy.ast.AnnotatedNode
+import org.codehaus.groovy.ast.ClassCodeVisitorSupport
+import org.codehaus.groovy.ast.ClassNode
+import org.codehaus.groovy.ast.expr.ClosureExpression
+import org.codehaus.groovy.ast.stmt.CatchStatement
+import org.codehaus.groovy.ast.stmt.ForStatement
 import org.codehaus.groovy.control.CompilationUnit
 import org.codehaus.groovy.control.Phases
 import org.codehaus.groovy.control.MultipleCompilationErrorsException
+import org.codehaus.groovy.control.SourceUnit
+import org.codehaus.groovy.control.messages.ExceptionMessage
 import org.codehaus.groovy.control.messages.SyntaxErrorMessage
 import org.codehaus.groovy.control.messages.Message
 import org.codehaus.groovy.syntax.SyntaxException
@@ -50,6 +58,8 @@ def stubTypeNames = (delegateSource =~ /(?m)^\s*class\s+([A-Za-z_$][\w$]*)/).col
 // annotation when the action code is compiled.
 def classLoader = new GroovyClassLoader(this.class.classLoader)
 classLoader.parseClass(extensionSource)
+// The delegate is compiled once here, so each request compiles only its own wrapper.
+classLoader.parseClass(delegateSource, "ActionDelegate.groovy")
 
 def slurper = new JsonSlurper()
 def reader = new BufferedReader(new InputStreamReader(System.in))
@@ -60,13 +70,20 @@ while ((line = reader.readLine()) != null) {
     if (line.trim().isEmpty()) {
         continue
     }
-    def result = validate(line, slurper, delegateSource, stubTypeNames, classLoader)
+    def result
+    try {
+        result = validate(line, slurper, stubTypeNames, classLoader)
+    } catch (Throwable e) {
+        // Errors such as StackOverflowError must not kill the daemon and every queued request with it.
+        result = [ok: false, issues: [[rule: "compile", severity: "error",
+                message: "Could not compile the code: ${e.class.simpleName}${e.message ? ': ' + e.message : ' (the code is too large or too deeply nested)'}".toString()]]]
+    }
     writer.write(JsonOutput.toJson(result))
     writer.newLine()
     writer.flush()
 }
 
-def validate(String line, JsonSlurper slurper, String delegateSource, Set stubTypeNames, GroovyClassLoader classLoader) {
+def validate(String line, JsonSlurper slurper, Set stubTypeNames, GroovyClassLoader classLoader) {
     def request
     try {
         request = slurper.parseText(line)
@@ -77,7 +94,7 @@ def validate(String line, JsonSlurper slurper, String delegateSource, Set stubTy
     // Mode 1: validate a standalone function body (a Groovy closure).
     if (request.function != null) {
         return compile(functionWrap(normalizeNaeTypeRefs(request.function, stubTypeNames)),
-                delegateSource, classLoader, FUNCTION_LINE_OFFSET)
+                classLoader, FUNCTION_LINE_OFFSET)
     }
 
     // Mode 2 (and default): validate an action, optionally with injected functions.
@@ -87,7 +104,7 @@ def validate(String line, JsonSlurper slurper, String delegateSource, Set stubTy
     }
     def functions = request.functions ?: []
     return compile(wrap(normalizeNaeTypeRefs(source, stubTypeNames), functions),
-            delegateSource, classLoader, actionLineOffset(functions))
+            classLoader, actionLineOffset(functions))
 }
 
 // Number of lines in the action wrapper preamble *before* the injected functions.
@@ -102,9 +119,82 @@ int actionLineOffset(List functions) {
     return ACTION_BASE_LINE_OFFSET + functions.size() + 1
 }
 
-def compile(String wrapped, String delegateSource, GroovyClassLoader classLoader, int lineOffset) {
+// Compiling runs code: an annotation can name an AST transformation (@ASTTest, @Grab, ...)
+// that executes while the compiler works, before any compile error is reported. So the
+// source is only parsed first (SourceUnit.parse/convert build the AST and run no
+// transformation) and every annotation is rejected, except the @CompileStatic that the
+// wrapper itself puts on ActionScript. The compiler runs only if nothing was rejected.
+def forbiddenAnnotations(String wrapped, int lineOffset) {
+    def source = SourceUnit.create("ActionScript.groovy", wrapped)
+    try {
+        source.parse()
+        source.completePhase()
+        source.nextPhase()
+        source.convert()
+    } catch (MultipleCompilationErrorsException e) {
+        return e.errorCollector.errors.collect { err -> toIssue(err, lineOffset) }
+    }
+
+    def issues = []
+    def reject = { AnnotatedNode node, ClassNode owner ->
+        node.annotations.each { annotation ->
+            // Names are not resolved yet, so the wrapper's annotation still has its short name.
+            boolean wrapper = node.is(owner) && owner.name == "ActionScript" &&
+                    annotation.classNode.name in ["CompileStatic", "groovy.transform.CompileStatic"]
+            if (!wrapper) {
+                issues << [rule: "compile", severity: "error",
+                           line: Math.max(annotation.lineNumber - lineOffset, 1), column: annotation.columnNumber,
+                           message: "Annotations are not allowed in Petriflow actions: @${annotation.classNode.nameWithoutPackage}".toString()]
+            }
+        }
+    }
+
+    // Annotated imports are how @Grab is written on an import.
+    def module = source.AST
+    (module.imports + module.starImports + module.staticImports.values() + module.staticStarImports.values())
+            .each { reject(it, null) }
+
+    module.classes.each { ClassNode owner ->
+        new ClassCodeVisitorSupport() {
+            @Override
+            protected SourceUnit getSourceUnit() { source }
+
+            @Override
+            void visitAnnotations(AnnotatedNode node) {
+                reject(node, owner)
+                super.visitAnnotations(node)
+            }
+
+            // The base visitor skips annotations on closure, for-loop and catch parameters.
+            @Override
+            void visitClosureExpression(ClosureExpression expression) {
+                expression.parameters?.each { visitAnnotations(it) }
+                super.visitClosureExpression(expression)
+            }
+
+            @Override
+            void visitForLoop(ForStatement statement) {
+                visitAnnotations(statement.variable)
+                super.visitForLoop(statement)
+            }
+
+            @Override
+            void visitCatchStatement(CatchStatement statement) {
+                visitAnnotations(statement.variable)
+                super.visitCatchStatement(statement)
+            }
+        }.visitClass(owner)
+    }
+    return issues
+}
+
+def compile(String wrapped, GroovyClassLoader classLoader, int lineOffset) {
+    def forbidden = forbiddenAnnotations(wrapped, lineOffset)
+    if (!forbidden.isEmpty()) {
+        return [ok: false, issues: forbidden]
+    }
+
     def cu = new CompilationUnit(classLoader)
-    cu.addSource("ActionDelegate.groovy", delegateSource)
     cu.addSource("ActionScript.groovy", wrapped)
 
     try {
@@ -113,8 +203,8 @@ def compile(String wrapped, String delegateSource, GroovyClassLoader classLoader
     } catch (MultipleCompilationErrorsException e) {
         def issues = e.errorCollector.errors.collect { err -> toIssue(err, lineOffset) }
         return [ok: false, issues: issues]
-    } catch (Exception e) {
-        return [ok: false, issues: [[rule: "compile", severity: "error", message: "Unexpected error: ${e.message}"]]]
+    } catch (Throwable e) {
+        return [ok: false, issues: [[rule: "compile", severity: "error", message: "Unexpected error: ${e.message ?: e.class.simpleName}".toString()]]]
     }
 }
 
@@ -203,6 +293,9 @@ def toIssue(Object err, int lineOffset) {
             ]
         }
         return [rule: "compile", severity: "error", message: cause?.message ?: err.toString()]
+    }
+    if (err instanceof ExceptionMessage) {
+        return [rule: "compile", severity: "error", message: "${err.cause.class.simpleName}: ${err.cause.message}".toString()]
     }
     if (err instanceof Message) {
         return [rule: "compile", severity: "error", message: err.toString()]
