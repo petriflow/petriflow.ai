@@ -1,4 +1,4 @@
-import {mkdtempSync, rmSync} from "node:fs";
+import {existsSync, mkdtempSync, readdirSync, rmSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {strToU8, zipSync} from "fflate";
@@ -143,3 +143,20 @@ test("shares the default release synchronizer across module reloads", async () =
 
   expect(reloaded).toBe(first);
 });
+
+test.each(["../escape.txt", "/absolute.txt", "elements/../../escape.txt", "elements//double.xsd", "back\\slash.txt", "C:drive.txt"])(
+  "rejects the release ZIP entry %s and installs nothing",
+  async (entry) => {
+    const assetUrl = "https://github.com/petriflow/petriflow/releases/download/v1.2.3/petriflow-v1.2.3.zip";
+    await withService([release("v1.2.3")], {[assetUrl]: makeZip({[entry]: strToU8("evil")})}, async (service, storage) => {
+      const report = await service.sync();
+
+      expect(report.downloadedVersions).toEqual([]);
+      expect(report.failedVersions).toHaveLength(1);
+      expect(storage.hasVersion("1.2.3")).toBe(false);
+      expect(storage.listInstalledVersions()).toEqual([]);
+      expect(existsSync(path.join(path.dirname(storage.storagePath), "escape.txt"))).toBe(false);
+      expect(readdirSync(storage.storagePath).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
+    });
+  },
+);

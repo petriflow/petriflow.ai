@@ -16,6 +16,7 @@ interface TestAppOptions {
   maxFileBytes?: number;
   maxFieldBytes?: number;
   maxBatches?: number;
+  maxConcurrentUploads?: number;
   validateProcess?: Validator;
 }
 
@@ -37,6 +38,7 @@ async function createApp(options: TestAppOptions = {}) {
     maxProcesses: options.maxProcesses,
     maxPackageBytes: options.maxPackageBytes,
     maxBatches: options.maxBatches,
+    maxConcurrentUploads: options.maxConcurrentUploads,
     validateProcess: options.validateProcess,
   });
   await app.ready();
@@ -631,4 +633,47 @@ test("rejects an invalid validate flag and reports validator failures", async ()
 
   await app.close();
   await failing.app.close();
+});
+
+test("refuses uploads beyond the concurrency limit and frees the slot when a request ends", async () => {
+  const waiting: Array<() => void> = [];
+  let hold = true;
+  const validator: Validator = () => hold
+    ? new Promise(resolve => waiting.push(() => resolve({valid: true, issues: []})))
+    : Promise.resolve({valid: true, issues: []});
+  const {app} = await createApp({validateProcess: validator, maxConcurrentUploads: 2});
+  const upload = () => postMultipart(app, "/applications/package", [
+    ...metadataParts(),
+    {name: "validate", value: "true"},
+    processPart("alpha"),
+  ]);
+
+  const first = upload();
+  const second = upload();
+  while (waiting.length < 2) await new Promise(resolve => setTimeout(resolve, 2));
+
+  const refused = await upload();
+  expect(refused.statusCode).toBe(503);
+  expect(refused.json().error).toMatch(/too many uploads/i);
+  expect(waiting).toHaveLength(2);
+
+  hold = false;
+  waiting.forEach(release => release());
+  expect((await first).statusCode).toBe(200);
+  expect((await second).statusCode).toBe(200);
+  expect((await upload()).statusCode).toBe(200);
+
+  await app.close();
+});
+
+test("frees the upload slot when a request fails", async () => {
+  const {app} = await createApp({maxConcurrentUploads: 1});
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const failed = await postMultipart(app, "/applications/package", [...metadataParts(), {name: "files", filename: "bad.xml", content: "<document>"}]);
+    expect(failed.statusCode).toBe(400);
+  }
+  expect((await postMultipart(app, "/applications/package", [...metadataParts(), processPart("alpha")])).statusCode).toBe(200);
+
+  await app.close();
 });

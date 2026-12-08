@@ -1,7 +1,7 @@
 import {unzipSync} from "fflate";
 import {rcompare, valid} from "semver";
 import storage, {StorageService} from "./storage.service";
-import cache from "./cache.service";
+import cache, {type CacheService} from "./cache.service";
 import {getLogger} from "./logger.service";
 import {validateReleaseFiles} from "./release-files.service";
 import {getSingleton} from "./singleton-registry.service";
@@ -41,10 +41,7 @@ interface GitHubRelease {
   assets: ReleaseAsset[];
 }
 
-interface CacheStore {
-  get(key: string): unknown;
-  set(key: string, value: unknown): void;
-}
+type CacheStore = Pick<CacheService, "get" | "set">;
 
 interface ReleaseSyncOptions {
   fetcher?: typeof fetch;
@@ -206,21 +203,10 @@ export class ReleaseSyncService {
 
     for (const [name, contents] of Object.entries(entries)) {
       if (name.endsWith("/")) continue;
-      this.assertSafeArchivePath(name);
       files[name] = decoder.decode(contents);
     }
     return files;
   }
-
-  private assertSafeArchivePath(name: string): void {
-    const segments = name.split("/");
-    if (!name || name.startsWith("/") || name.includes("\\") ||
-      segments.some((segment) => segment === "" || segment === "." || segment === "..") ||
-      /^[A-Za-z]:/.test(name)) {
-      throw new Error(`Unsafe path in release ZIP: ${name}`);
-    }
-  }
-
 }
 
 const releaseSyncService = getSingleton("netgrif.petriflow.ai/release-sync", () => new ReleaseSyncService());

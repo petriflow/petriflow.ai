@@ -1,7 +1,9 @@
 import {spawn, type ChildProcess} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
+import os from "node:os";
 import net from "node:net";
 import path from "node:path";
+import {spawnSync} from "node:child_process";
 import {expect, test} from "vitest";
 
 interface JsonRpcResponse {
@@ -63,53 +65,76 @@ async function waitForHealth(url: string, child: ChildProcess, output: () => str
   throw new Error(`MCP server did not become healthy: ${output()}`);
 }
 
-test.skipIf(!process.env.PETRIFLOW_TEST_SERVER_PATH)(
+const serverPath = process.env.PETRIFLOW_TEST_SERVER_PATH;
+const hasGroovy = spawnSync("groovy", ["--version"]).status === 0;
+
+/** Starts the built server on a free port and stops it afterwards. */
+async function withServer(run: (baseUrl: string) => Promise<void>): Promise<void> {
+  const port = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [path.resolve(serverPath!)], {
+    env: {
+      ...process.env,
+      HOST: "127.0.0.1",
+      PORT: String(port),
+      PETRIFLOW_MODE: "LOCAL",
+      LOG_LEVEL: "silent",
+      NODE_PATH: [process.env.NODE_PATH, path.join(process.cwd(), "node_modules")].filter(Boolean).join(path.delimiter),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout?.on("data", (chunk) => { output += chunk.toString(); });
+  child.stderr?.on("data", (chunk) => { output += chunk.toString(); });
+
+  try {
+    await waitForHealth(baseUrl, child, () => output);
+    await run(baseUrl);
+  } finally {
+    child.kill("SIGTERM");
+    await Promise.race([
+      new Promise<void>((resolve) => child.once("exit", () => resolve())),
+      new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+    ]);
+  }
+}
+
+async function callTool(baseUrl: string, name: string, args: Record<string, unknown>) {
+  const url = `${baseUrl}/mcp`;
+  const initializeResponse = await postRpc(url, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {name: "integration-test", version: "1.0.0"}},
+  });
+  const sessionId = initializeResponse.headers.get("mcp-session-id") ?? undefined;
+  await parseRpcResponse(initializeResponse);
+  await postRpc(url, {jsonrpc: "2.0", method: "notifications/initialized"}, sessionId);
+  return parseRpcResponse(await postRpc(url, {
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: {name, arguments: args},
+  }, sessionId));
+}
+
+function packageBody(processXml: string, extraFields: Record<string, string> = {}) {
+  const boundary = "----integration";
+  const fields = {appId: "app", name: "App", version: "1.0.0", ...extraFields};
+  const parts = Object.entries(fields).map(([key, value]) =>
+    `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
+  parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="p.xml"\r\nContent-Type: application/xml\r\n\r\n${processXml}\r\n`);
+  return {body: `${parts.join("")}--${boundary}--\r\n`, contentType: `multipart/form-data; boundary=${boundary}`};
+}
+
+test.skipIf(!serverPath)(
   "serves the LOCAL version through the bundled XMCP adapter after startup",
   async () => {
-    const serverPath = path.resolve(process.env.PETRIFLOW_TEST_SERVER_PATH!);
-    const manifestPath = path.join(path.dirname(serverPath), "petriflow", "snapshot", "manifest.json");
+    const manifestPath = path.join(path.dirname(path.resolve(serverPath!)), "petriflow", "snapshot", "manifest.json");
     const {version} = JSON.parse(readFileSync(manifestPath, "utf8")) as {version: string};
-    const port = await getFreePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
-    const url = `${baseUrl}/mcp`;
-    const child = spawn(process.execPath, [serverPath], {
-      env: {
-        ...process.env,
-        HOST: "127.0.0.1",
-        PORT: String(port),
-        PETRIFLOW_MODE: "LOCAL",
-        LOG_LEVEL: "silent",
-        NODE_PATH: [process.env.NODE_PATH, path.join(process.cwd(), "node_modules")].filter(Boolean).join(path.delimiter),
-      },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let output = "";
-    child.stdout?.on("data", (chunk) => { output += chunk.toString(); });
-    child.stderr?.on("data", (chunk) => { output += chunk.toString(); });
 
-    try {
-      await waitForHealth(baseUrl, child, () => output);
-      const initializeResponse = await postRpc(url, {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-06-18",
-          capabilities: {},
-          clientInfo: {name: "singleton-registry-test", version: "1.0.0"},
-        },
-      });
-      const sessionId = initializeResponse.headers.get("mcp-session-id") ?? undefined;
-      const initialized = await parseRpcResponse(initializeResponse);
-      if (initialized.error) throw new Error(initialized.error.message);
-
-      await postRpc(url, {jsonrpc: "2.0", method: "notifications/initialized"}, sessionId);
-      const toolResponse = await parseRpcResponse(await postRpc(url, {
-        jsonrpc: "2.0",
-        id: 2,
-        method: "tools/call",
-        params: {name: "list_versions", arguments: {}},
-      }, sessionId));
+    await withServer(async (baseUrl) => {
+      const toolResponse = await callTool(baseUrl, "list_versions", {});
       if (toolResponse.error) throw new Error(toolResponse.error.message);
       expect(toolResponse.result?.structuredContent?.versions).toEqual([
         {version, releaseDate: expect.any(String), prerelease: false, latest: true},
@@ -117,12 +142,58 @@ test.skipIf(!process.env.PETRIFLOW_TEST_SERVER_PATH)(
 
       const syncResponse = await fetch(`${baseUrl}/admin/petriflow/sync`, {method: "POST"});
       expect(syncResponse.status).toBe(409);
+    });
+  },
+);
+
+test.skipIf(!serverPath || !hasGroovy)(
+  "never runs code from an action: not through validate_action and not through packaging with validate=true",
+  async () => {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-e2e-"));
+    const proofTool = path.join(directory, "via-tool.txt");
+    const proofPackage = path.join(directory, "via-package.txt");
+    const action = (proof: string) => `@groovy.transform.ASTTest(value={ new File("${proof}").text = "ran" })\ndef x = 1`;
+    const process = (proof: string) => `<document><id>app/evil</id><version>1.0.0</version><initials>E</initials><title>E</title>`
+      + `<transition><id>t</id><x>0</x><y>0</y><label>t</label><actionRef><action id="a"><![CDATA[${action(proof)}]]></action></actionRef></transition></document>`;
+
+    try {
+      await withServer(async (baseUrl) => {
+        const viaTool = await callTool(baseUrl, "validate_action", {definition: action(proofTool)}) as
+          {result?: {structuredContent?: {valid: boolean; issues: Array<{message: string}>}}};
+        expect(viaTool.result?.structuredContent?.valid).toBe(false);
+        expect(viaTool.result?.structuredContent?.issues[0].message).toContain("Annotations are not allowed");
+        expect(existsSync(proofTool)).toBe(false);
+
+        const {body, contentType} = packageBody(process(proofPackage), {validate: "true"});
+        const response = await fetch(`${baseUrl}/applications/package`, {method: "POST", headers: {"content-type": contentType}, body});
+        expect(existsSync(proofPackage)).toBe(false);
+        expect(response.status).toBe(422);
+        expect(JSON.stringify(await response.json())).toContain("Annotations are not allowed");
+      });
     } finally {
-      child.kill("SIGTERM");
-      await Promise.race([
-        new Promise<void>((resolve) => child.once("exit", () => resolve())),
-        new Promise<void>((resolve) => setTimeout(resolve, 2000)),
-      ]);
+      rmSync(directory, {recursive: true, force: true});
     }
   },
+  60_000,
+);
+
+test.skipIf(!serverPath)(
+  "validates with version latest and packages a real zip through the bundled server",
+  async () => {
+    await withServer(async (baseUrl) => {
+      const xml = `<document><id>app/ok</id><version>1.0.0</version><initials>O</initials><title>O</title></document>`;
+      const validation = await callTool(baseUrl, "validate_process", {version: "latest", xml}) as
+        {result?: {structuredContent?: {valid: boolean; issues: unknown[]}}};
+      expect(validation.result?.structuredContent).toBeDefined();
+      expect(validation.result?.structuredContent?.issues.length).toBeGreaterThanOrEqual(0);
+
+      const {body, contentType} = packageBody(xml);
+      const response = await fetch(`${baseUrl}/applications/package`, {method: "POST", headers: {"content-type": contentType}, body});
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/zip");
+      const zip = Buffer.from(await response.arrayBuffer());
+      expect(zip.subarray(0, 2).toString()).toBe("PK");
+    });
+  },
+  60_000,
 );

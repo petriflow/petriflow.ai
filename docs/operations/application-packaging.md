@@ -54,7 +54,7 @@ and are not shared between replicas, so run packaging against a single instance 
 ## Limits and errors
 
 Limits: 5 MiB per file, 100 files per request, 16 KiB per field, 100 processes and 50 MiB (including the manifest) per
-application, at most 10 open batches, and 200 MiB retained across batches.
+application, at most 10 open batches, 200 MiB retained across batches, and 3 uploads buffered at the same time.
 
 | Status | Meaning |
 |---|---|
@@ -63,7 +63,7 @@ application, at most 10 open batches, and 200 MiB retained across batches.
 | `409` | Duplicate process id |
 | `413` | A size or count limit was exceeded |
 | `422` | Validation failed (`validate=true`) |
-| `503` | Validation or batch capacity is unavailable |
+| `503` | Validation, batch capacity, or upload capacity is unavailable (retry later) |
 
 The endpoints are not authenticated. Protect them at the ingress or reverse proxy, as you do for `/mcp` and
 `POST /admin/petriflow/sync`.

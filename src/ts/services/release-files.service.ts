@@ -1,14 +1,8 @@
-/** Validates the required relative paths without opening any release files. */
+/**
+ * Checks that the required files are present, without opening any release file. Unsafe paths are
+ * rejected where files are written (`StorageService.getVersionFilePath`), not repeated here.
+ */
 export function validateReleasePaths(paths: string[], sourceName: string): void {
-  for (const relativePath of paths) {
-    const segments = relativePath.split("/");
-    if (!relativePath || relativePath.startsWith("/") || relativePath.includes("\\") ||
-      /^[A-Za-z]:/.test(relativePath) ||
-      segments.some((segment) => !segment || segment === "." || segment === "..")) {
-      throw new Error(`Unsafe path in ${sourceName}: ${relativePath}`);
-    }
-  }
-
   for (const filename of ["petriflow.schema.xsd", "overview.md", "actions-definitions.json"]) {
     if (!paths.includes(filename)) {
       throw new Error(`${sourceName} is missing required file ${filename}`);
@@ -124,13 +118,5 @@ export function validateReleaseFiles(files: Record<string, string>, sourceName: 
   }
   if (!Object.keys(files).some((name) => name.startsWith("examples/") && name.endsWith(".xml"))) {
     throw new Error(`${sourceName} is missing XML examples`);
-  }
-
-  for (const name of Object.keys(files)) {
-    const segments = name.split("/");
-    if (!name || name.startsWith("/") || name.includes("\\") || /^[A-Za-z]:/.test(name) ||
-      segments.some((segment) => !segment || segment === "." || segment === "..")) {
-      throw new Error(`Unsafe path in ${sourceName}: ${name}`);
-    }
   }
 }

@@ -636,7 +636,7 @@ curl -X POST "<span class="packaging-url">http://localhost:3000/applications/pac
 
     <p style="margin-top:12px; font-size:0.85rem;">
       Limits: 5 MiB per file, 100 files per request, 16 KiB per field, 100 processes and 50 MiB per application,
-      10 open batches, and 200 MiB retained. Batches expire after 30 minutes without an upload, are lost on restart,
+      10 open batches, 200 MiB retained, and 3 uploads buffered at once. Batches expire after 30 minutes without an upload, are lost on restart,
       and are not shared between replicas. These endpoints are not authenticated; protect them at the ingress.
     </p>
   </section>

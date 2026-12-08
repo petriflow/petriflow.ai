@@ -10,6 +10,16 @@ import {
   parseProcessXml,
 } from "../../src/ts/services/app-packaging.service";
 
+async function packageErrorOfAsync(run: () => Promise<unknown>): Promise<PackageError> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof PackageError) return error;
+    throw error;
+  }
+  throw new Error("expected a PackageError");
+}
+
 function processXml(id: string): string {
   return `<document><id>${id}</id><initials>${id.toUpperCase()}</initials></document>`;
 }
@@ -109,8 +119,8 @@ test("rejects a process whose root is not document", () => {
   )).statusCode).toBe(400);
 });
 
-test("generates a manifest and an application folder for scoped process ids", () => {
-  const pkg = buildApplicationPackage({
+test("generates a manifest and an application folder for scoped process ids", async () => {
+  const pkg = await buildApplicationPackage({
     metadata: {appId: "app", name: "App", version: "1.0.0"},
     processes: [processFile("alpha.xml", "app/alpha"), processFile("beta.xml", "app/beta")],
   });
@@ -127,9 +137,9 @@ test("generates a manifest and an application folder for scoped process ids", ()
   expect(pkg.processIds).toEqual(["app/alpha", "app/beta"]);
 });
 
-test("uses a provided manifest verbatim and its app id for the folder", () => {
+test("uses a provided manifest verbatim and its app id for the folder", async () => {
   const manifest = manifestXml("app", ["app/alpha"]);
-  const pkg = buildApplicationPackage({
+  const pkg = await buildApplicationPackage({
     manifest: parseManifestXml(Buffer.from(manifest)),
     processes: [processFile("alpha.xml", "app/alpha")],
   });
@@ -139,46 +149,46 @@ test("uses a provided manifest verbatim and its app id for the folder", () => {
   expect(Object.keys(unzipSync(pkg.archive))).toContain("processes/app/alpha.xml");
 });
 
-test("rejects a provided manifest whose declared processes do not match the uploads", () => {
-  expect(packageErrorOf(() => buildApplicationPackage({
+test("rejects a provided manifest whose declared processes do not match the uploads", async () => {
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     manifest: parseManifestXml(Buffer.from(manifestXml("app", ["app/alpha", "app/missing"]))),
     processes: [processFile("alpha.xml", "app/alpha")],
-  })).statusCode).toBe(400);
+  }))).statusCode).toBe(400);
 
-  expect(packageErrorOf(() => buildApplicationPackage({
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     manifest: parseManifestXml(Buffer.from(manifestXml("app", ["app/alpha"]))),
     processes: [processFile("alpha.xml", "app/alpha"), processFile("extra.xml", "app/extra")],
-  })).statusCode).toBe(400);
+  }))).statusCode).toBe(400);
 });
 
-test("rejects plain ids and ids scoped to another application", () => {
+test("rejects plain ids and ids scoped to another application", async () => {
   const metadata = {appId: "app", name: "App", version: "1.0.0"};
 
-  expect(packageErrorOf(() => buildApplicationPackage({
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     metadata,
     processes: [processFile("alpha.xml", "alpha")],
-  })).statusCode).toBe(400);
+  }))).statusCode).toBe(400);
 
-  expect(packageErrorOf(() => buildApplicationPackage({
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     metadata,
     processes: [processFile("alpha.xml", "other/alpha")],
-  })).statusCode).toBe(400);
+  }))).statusCode).toBe(400);
 
-  expect(packageErrorOf(() => buildApplicationPackage({
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     metadata: {appId: "../app", name: "App", version: "1"},
     processes: [processFile("alpha.xml", "../app/alpha")],
-  })).statusCode).toBe(400);
+  }))).statusCode).toBe(400);
 });
 
-test("rejects duplicate process ids", () => {
-  expect(packageErrorOf(() => buildApplicationPackage({
+test("rejects duplicate process ids", async () => {
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     metadata: {appId: "app", name: "App", version: "1.0.0"},
     processes: [processFile("a.xml", "app/same"), processFile("b.xml", "app/same")],
-  })).statusCode).toBe(409);
+  }))).statusCode).toBe(409);
 });
 
-test("allows the same uploaded basename for different process ids", () => {
-  const pkg = buildApplicationPackage({
+test("allows the same uploaded basename for different process ids", async () => {
+  const pkg = await buildApplicationPackage({
     metadata: {appId: "app", name: "App", version: "1.0.0"},
     processes: [processFile("same.xml", "app/one"), processFile("same.xml", "app/two")],
   });
@@ -190,24 +200,24 @@ test("allows the same uploaded basename for different process ids", () => {
   ]);
 });
 
-test("requires processes and a manifest source", () => {
-  expect(packageErrorOf(() => buildApplicationPackage({
+test("requires processes and a manifest source", async () => {
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     metadata: {appId: "app", name: "App", version: "1"},
     processes: [],
-  })).statusCode).toBe(400);
-  expect(packageErrorOf(() => buildApplicationPackage({
+  }))).statusCode).toBe(400);
+  expect((await packageErrorOfAsync(() => buildApplicationPackage({
     processes: [processFile("a.xml", "app/a")],
-  })).statusCode).toBe(400);
+  }))).statusCode).toBe(400);
 });
 
-test("enforces the package size limit", () => {
-  expect(packageErrorOf(() => buildApplicationPackage(
+test("enforces the package size limit", async () => {
+  expect((await packageErrorOfAsync(() => buildApplicationPackage(
     {metadata: {appId: "app", name: "App", version: "1"}, processes: [processFile("a.xml", "app/a")]},
     {maxPackageBytes: 10},
-  )).statusCode).toBe(413);
+  ))).statusCode).toBe(413);
 });
 
-test("reproduces the valid NAE 7 fixture layout", () => {
+test("reproduces the valid NAE 7 fixture layout", async () => {
   const fixture = unzipSync(readFileSync(path.join(__dirname, "../fixtures/test-nae7-app.zip")));
   const manifest = parseManifestXml(Buffer.from(fixture["manifest.xml"]));
   const process = parseProcessXml(
@@ -215,7 +225,7 @@ test("reproduces the valid NAE 7 fixture layout", () => {
     Buffer.from(fixture["processes/Objednavky/user_ASK.xml"]),
   );
 
-  const pkg = buildApplicationPackage({manifest, processes: [process]});
+  const pkg = await buildApplicationPackage({manifest, processes: [process]});
   const entries = unzipSync(pkg.archive);
 
   expect(Object.keys(entries).sort()).toEqual([
@@ -223,4 +233,47 @@ test("reproduces the valid NAE 7 fixture layout", () => {
     "processes/Objednavky/user_ASK.xml",
   ]);
   expect(Buffer.from(entries["manifest.xml"]).equals(Buffer.from(fixture["manifest.xml"]))).toBe(true);
+});
+
+test("builds a large package without freezing the event loop", async () => {
+  // ~32 MB of text that does not compress to nothing; a one-shot synchronous zip blocks for over a second.
+  const chunk = Array.from({length: 40_000}, (_, i) => `<place><id>p${(i * 2654435761) % 1000003}</id></place>`).join("");
+  const processes = Array.from({length: 8}, (_, i) => parseProcessXml(
+    `p${i}.xml`,
+    Buffer.from(`<document><id>app/p${i}</id>${chunk.repeat(2)}</document>`),
+  ));
+  let longestGap = 0;
+  let last = Date.now();
+  const timer = setInterval(() => {
+    longestGap = Math.max(longestGap, Date.now() - last);
+    last = Date.now();
+  }, 5);
+
+  try {
+    const pkg = await buildApplicationPackage(
+      {metadata: {appId: "app", name: "App", version: "1"}, processes},
+      {maxPackageBytes: 100 * 1024 * 1024},
+    );
+    longestGap = Math.max(longestGap, Date.now() - last);
+
+    const entries = unzipSync(pkg.archive);
+    expect(Object.keys(entries)).toHaveLength(9);
+    expect(entries["processes/app/p3.xml"].length).toBe(processes[3].content.length);
+  } finally {
+    clearInterval(timer);
+  }
+
+  expect(longestGap).toBeLessThan(400);
+}, 60_000);
+
+test("packs an empty-bodied entry and a file larger than one chunk", async () => {
+  const big = Buffer.from(`<document><id>app/big</id>${"<a>x</a>".repeat(400_000)}</document>`);
+  const pkg = await buildApplicationPackage({
+    metadata: {appId: "app", name: "App", version: "1"},
+    processes: [parseProcessXml("big.xml", big), processFile("small.xml", "app/small")],
+  });
+
+  const entries = unzipSync(pkg.archive);
+  expect(Buffer.from(entries["processes/app/big.xml"]).equals(big)).toBe(true);
+  expect(strFromU8(entries["processes/app/small.xml"])).toBe(processXml("app/small"));
 });

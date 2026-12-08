@@ -3,17 +3,9 @@ import type {SnapshotManifest} from "./petriflow-snapshot.service";
 import {getLogger} from "./logger.service";
 import {getSingleton} from "./singleton-registry.service";
 
-export interface PetriflowVersionCatalog {
-  listVersions(): PetriflowVersion[];
-
-  getLatestVersion(): string;
-
-  resolveVersion(version: string): string;
-}
-
 type RemoteVersionProvider = Pick<ReleaseSyncService, "listVersions" | "getLatestVersion">;
 
-export class PetriflowVersionService implements PetriflowVersionCatalog {
+export class PetriflowVersionService {
   private localVersion: PetriflowVersion | null = null;
 
   constructor(private readonly remote: RemoteVersionProvider = releaseSyncService) {

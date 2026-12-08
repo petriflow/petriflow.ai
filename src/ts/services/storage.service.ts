@@ -4,12 +4,6 @@ import {randomUUID} from "node:crypto";
 import {valid as isValidVersion} from "semver";
 import {getSingleton} from "./singleton-registry.service";
 
-export enum FileType {
-  SCHEMA = "schemas",
-  ELEMENT = "elements",
-  EXAMPLE = "examples"
-}
-
 export class StorageService {
 
   static readonly STORAGE_PATH = path.join(__dirname, 'storage');
@@ -93,10 +87,21 @@ export class StorageService {
     }
   }
 
-  /** Atomically installs files by copying them from a source directory without decoding their contents. */
-  installVersionFromDirectory(version: string, sourceDirectory: string, relativePaths: string[]): boolean {
+  /**
+   * Atomically installs files by copying them from a source directory without decoding their contents.
+   * With `replace`, an existing copy of the version is swapped for the new files (the new files are
+   * fully copied before the old copy is removed, so an invalid source keeps the stored copy).
+   *
+   * @returns false when the version already exists and `replace` is not set, true when installed
+   */
+  installVersionFromDirectory(
+    version: string,
+    sourceDirectory: string,
+    relativePaths: string[],
+    {replace = false}: {replace?: boolean} = {},
+  ): boolean {
     const targetPath = this.getVersionPath(version);
-    if (fs.existsSync(targetPath)) {
+    if (!replace && fs.existsSync(targetPath)) {
       if (this.hasVersion(version)) return false;
       throw new Error(`Incomplete release directory exists for ${version}`);
     }
@@ -125,11 +130,12 @@ export class StorageService {
       }
 
       fs.writeFileSync(path.join(temporaryPath, ".complete"), version, {encoding: "utf-8", flag: "wx"});
+      if (replace) fs.rmSync(targetPath, {recursive: true, force: true});
       fs.renameSync(temporaryPath, targetPath);
       return true;
     } catch (error) {
       fs.rmSync(temporaryPath, {recursive: true, force: true});
-      if (fs.existsSync(targetPath) && this.hasVersion(version)) {
+      if (!replace && fs.existsSync(targetPath) && this.hasVersion(version)) {
         return false;
       }
       throw error;
@@ -154,9 +160,9 @@ export class StorageService {
    * @throws {Error} If the `relativePath` is invalid, empty, absolute, or escapes the intended root directory.
    */
   private getVersionFilePath(version: string, relativePath: string, root = this.getVersionPath(version)): string {
-    const segments = relativePath.split(/[\\/]/);
+    const segments = relativePath.split("/");
     if (!relativePath || path.posix.isAbsolute(relativePath) || path.win32.isAbsolute(relativePath) ||
-      segments.some((segment) => segment === ".." || segment === "")) {
+      relativePath.includes("\\") || /^[A-Za-z]:/.test(relativePath) || segments.some((segment) => segment === ".." || segment === "")) {
       throw new Error(`Invalid release file path: ${relativePath}`);
     }
 
@@ -165,54 +171,6 @@ export class StorageService {
       throw new Error(`Invalid release file path: ${relativePath}`);
     }
     return resolved;
-  }
-
-  /**
-   * Reads the content of a file from the specified storage path.
-   *
-   * @param {string} name - The name of the file to read.
-   * @param {FileType} type - The type or category of the file, used to determine its directory path.
-   * @return {string | undefined} - Returns the content of the file as a string if it exists, or undefined if the file does not exist.
-   */
-  read(name: string, type: FileType): string | undefined {
-    const filePath = path.join(this.storagePath, type as string, name);
-    if (!fs.existsSync(filePath))
-      return undefined;
-    return fs.readFileSync(filePath, "utf-8");
-  }
-
-  /**
-   * Writes a file with the specified name, type, and value to the storage path.
-   *
-   * @param {string} name - The name of the file to write.
-   * @param {FileType} type - The type or category of the file, used to determine its directory.
-   * @param {string} value - The content to write into the file.
-   * @return {boolean} True if the file is successfully written and exists, false otherwise.
-   */
-  write(name: string, type: FileType, value: string): boolean {
-    const filePath = path.join(this.storagePath, type as string, name);
-    if (!fs.existsSync(path.join(this.storagePath, type as string))) {
-      fs.mkdirSync(path.join(this.storagePath, type as string), {recursive: true});
-    }
-    fs.writeFileSync(filePath, value);
-    return fs.existsSync(filePath);
-  }
-
-  /**
-   * Deletes a file from the storage based on the provided name and file type.
-   *
-   * @param {string} name - The name of the file to be deleted.
-   * @param {FileType} type - The type/category of the file to locate it in the storage.
-   * @return {boolean} Returns true if the file was successfully deleted, false otherwise.
-   */
-  delete(name: string, type: FileType): boolean {
-    const filePath = path.join(this.storagePath, type as string, name);
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    } else {
-      return false;
-    }
-    return !fs.existsSync(filePath);
   }
 
 }

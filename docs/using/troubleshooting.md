@@ -42,10 +42,9 @@ snapshot always includes the file; a `REMOTE` version may not.
 
 ## A snapshot upgrade keeps old files
 
-Installed versions are immutable, so if the snapshot's version is already stored, startup keeps the stored files and
-logs `Petriflow snapshot version is already installed; using the stored files`. That is expected: bump the snapshot
-version in `manifest.json` when its contents change. A warning without a version bump means the image and the volume
-disagree.
+`LOCAL` startup replaces a stored copy of the snapshot's version with the snapshot files and logs `Petriflow snapshot
+replaced the stored copy of the same version`. That is expected after an image upgrade: the checked-in snapshot is the
+source of truth, so a volume written by an older image never serves stale files.
 
 ## Validation reports errors I do not understand
 

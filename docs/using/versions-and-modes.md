@@ -63,8 +63,9 @@ storage/
 Installs are atomic: files are written to a temporary directory and renamed into place, and `.complete` is written only
 after every file exists. A version therefore never appears half-installed.
 
-Installed versions are **immutable**. Synchronization does not overwrite or delete them; a version that needs to change
-gets a new SemVer.
+Versions installed by synchronization are **immutable**. Synchronization does not overwrite or delete them; a version
+that needs to change gets a new SemVer. The one exception is the `LOCAL` snapshot: at startup it replaces a stored copy
+of the same version, because the checked-in snapshot is the source of truth in that mode.
 
 ## Choosing a mode
 

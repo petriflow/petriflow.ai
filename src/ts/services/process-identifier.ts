@@ -1,8 +1,5 @@
-/** Application and process ids double as safe directory and file names. */
+/** Application and process ids double as safe directory and file names inside a package. */
 export const SAFE_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
-/** Application ids double as safe directory names inside the package. */
-export const APP_ID_PATTERN = SAFE_SEGMENT_PATTERN;
 
 export interface ProcessIdentifier {
   appId: string;
@@ -13,12 +10,8 @@ export type ClassifiedProcessIdentifier =
   | {kind: "plain"; processId: string}
   | ({kind: "scoped"} & ProcessIdentifier);
 
-export function isValidAppId(value: string): boolean {
-  return APP_ID_PATTERN.test(value);
-}
-
-/** A standalone process id is a safe file-name segment. */
-export function isValidPlainProcessId(value: string): boolean {
+/** An application id or a standalone process id is a safe file-name segment. */
+export function isValidSegment(value: string): boolean {
   return SAFE_SEGMENT_PATTERN.test(value);
 }
 
@@ -30,7 +23,7 @@ export function parseProcessIdentifier(value: string): ProcessIdentifier | null 
   }
 
   const [appId, processId] = parts;
-  if (!isValidAppId(appId) || !isValidPlainProcessId(processId)) {
+  if (!isValidSegment(appId) || !isValidSegment(processId)) {
     return null;
   }
 
@@ -44,5 +37,5 @@ export function classifyProcessIdentifier(value: string): ClassifiedProcessIdent
     return parsed ? {kind: "scoped", ...parsed} : null;
   }
 
-  return isValidPlainProcessId(value) ? {kind: "plain", processId: value} : null;
+  return isValidSegment(value) ? {kind: "plain", processId: value} : null;
 }

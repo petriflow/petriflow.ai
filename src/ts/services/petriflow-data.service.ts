@@ -1,5 +1,5 @@
 import storage, {StorageService} from "./storage.service";
-import petriflowVersionService from "./petriflow-version.service";
+import petriflowVersionService, {type PetriflowVersionService} from "./petriflow-version.service";
 import fs from "node:fs";
 import path from "node:path";
 import {getSingleton} from "./singleton-registry.service";
@@ -20,9 +20,7 @@ const ELEMENT_DESCRIPTIONS: Record<string, string> = {
   document: "Root document element",
 };
 
-interface LatestVersionProvider {
-  resolveVersion(version: string): string;
-}
+type LatestVersionProvider = Pick<PetriflowVersionService, "resolveVersion">;
 
 export interface ListedElement {
   name: string;

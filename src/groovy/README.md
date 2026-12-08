@@ -2,7 +2,8 @@
 
 This directory contains the Groovy side of the `validate_action` MCP tool. It
 validates a single Petriflow action (a Groovy code snippet) by compiling it —
-**compile-only, never executed** — against the Petriflow DSL.
+**compile-only, never executed** — against the Petriflow DSL. Compiling can run code, so annotations are rejected
+(see [Annotations are rejected](#annotations-are-rejected)).
 
 ## Overview
 
@@ -17,7 +18,9 @@ Petriflow actions are Groovy code embedded in process XML as
   elements and injected into the delegate at runtime.
 
 Because Groovy runs on the JVM, validation happens in a **persistent Groovy
-daemon** spawned by the Node server, avoiding per-call JVM startup cost.
+daemon** spawned by the Node server, avoiding per-call JVM startup cost. The
+stripped `ActionDelegate` is compiled once when the daemon starts, so each
+request compiles only its own wrapper.
 
 ## Files
 
@@ -87,6 +90,20 @@ Compiling to `Phases.CLASS_GENERATION` gives two things for free:
 - **Undefined DSL methods** (typos like `chage` instead of `change`) are caught
   by static type checking, because the method must resolve against
   `ActionDelegate`.
+
+### Annotations are rejected
+
+The Groovy compiler runs code while it compiles: an annotation such as `@groovy.transform.ASTTest` or `@Grab` names an
+AST transformation that executes inside the compiler, before any compile error is reported. "Compile-only" is therefore
+not enough to make untrusted action text safe. Before compiling, the daemon only **parses** the wrapped source
+(`SourceUnit.parse()` and `convert()` build the AST and run no transformation) and walks it: every annotation is
+reported as `Annotations are not allowed in Petriflow actions: @Name`, except the `@CompileStatic` that the wrapper
+puts on `ActionScript`. The walk covers classes, methods, fields, local variables, closure, `for` and method
+parameters, anonymous inner classes, and annotated imports, so breaking out of the wrapper's `run()` method with
+`}` does not help. The compiler runs only when nothing was rejected.
+
+`test/services/action-validation.groovy.test.ts` starts the real daemon and proves, with a payload that writes a file,
+that none of these routes executes code.
 
 ### 4. Dynamic type-checking extension
 
@@ -203,7 +220,10 @@ or
 ```
 
 Line/column numbers are reported relative to the original action/function source
-(the wrapper preamble is subtracted).
+(the wrapper preamble is subtracted). The daemon never exits because of a bad request:
+any `Throwable` while compiling (for example a `StackOverflowError` on a deeply nested
+expression) becomes an error issue. The Node side additionally restarts a daemon that
+does not answer within 30 seconds.
 
 ### Function injection
 
