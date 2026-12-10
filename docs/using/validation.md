@@ -9,7 +9,7 @@ Groovy action code. Both return the same shape — a boolean and a list of issue
 otherwise it runs XSD validation and then the semantic rules, even when XSD errors are found:
 
 1. **Well-formedness** — the XML parses. Issues carry `rule: "xml"`.
-2. **XSD** — the document matches the Petriflow schema for that version, validated with `libxmljs5`. Issues carry
+2. **XSD** — the document matches the Petriflow schema for that version. Issues carry
    `rule: "xsd"`.
 3. **Semantic rules** — the checks below run against the parsed document. Issues carry the rule name.
 
@@ -49,7 +49,7 @@ freeze the server). The refusal is an ordinary error issue with `rule: "xml"` an
 
 The message never echoes the input (apart from a clipped encoding name). The same guard runs on every XML that
 [application packaging](operations/application-packaging.md) parses, where it is a `400`. Entities are never substituted, DTDs are never loaded and the parser never touches the
-network (explicit parse options for the instance and the schema).
+network.
 
 ### Semantic rules
 
@@ -101,7 +101,7 @@ exactly). It also rejects calls named `macro`, `buildFromCode`, `buildFromString
 those names and re-run code at compile time. This is deliberately broad: a method called `macro(...)` on any receiver is
 refused (a property named `macro` is fine). Petriflow actions do not need any of this. Behind these guards, the JVMs run
 with the Grape dependency downloader switched off, a heap cap, a stack cap and a metaspace cap, at lower priority, and
-with an environment that holds none of the server's secrets. Details are in `src/groovy/README.md`.
+with an environment that holds none of the server's secrets.
 
 Code **nested more than 128 levels** (brackets, blocks, generic types or `"${…}"` templates) is refused before compilation
 as an ordinary error issue (`… is nested more than 128 levels deep`), in `validate_action`, process actions and

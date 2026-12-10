@@ -13,7 +13,7 @@ Logs are [Pino](https://getpino.io) JSON lines on stdout. Every line has:
 | `level` | Text level (`info`, `warn`, …), from `LOG_LEVEL` |
 | `time` | ISO-8601 UTC |
 | `service.name` | `petriflow-mcp` |
-| `service.version` | Version from `package.json` |
+| `service.version` | Server version |
 | `deployment.environment` | `DEPLOY_ENV`; omitted when unset |
 | `host.name` | `HOSTNAME`; omitted when empty |
 | `pid` | Process id |
@@ -24,8 +24,8 @@ Logs are [Pino](https://getpino.io) JSON lines on stdout. Every line has:
 Alert on `event`, never on `msg`. With OpenTelemetry tracing enabled, lines written inside a span also carry `trace_id`,
 `span_id` and `trace_flags`.
 
-Fastify's own "Server listening at …" lines are suppressed (they have no `event` field and are logged once per interface);
-`app.start` is the stable startup line and carries the addresses.
+The HTTP framework's own "Server listening at …" lines are suppressed (they have no `event` field and would be logged once
+per interface); `app.start` is the stable startup line and carries the addresses.
 
 ### Request ids
 
@@ -36,7 +36,7 @@ find every line of that request.
 
 ### Access log
 
-One `http.request` line per request on both listeners, instead of Fastify's two default lines. `/health`, `/ready` and
+One `http.request` line per request on both listeners. `/health`, `/ready` and
 `/metrics` are not logged (probes would drown real traffic).
 
 | Field | Meaning |
@@ -50,7 +50,7 @@ One `http.request` line per request on both listeners, instead of Fastify's two 
 
 Level: `info` below 400, `warn` for a 4xx on a matched route, **`debug` for a 4xx on a route nobody registered**
 (`route: "unmatched"`: scanner noise would otherwise write one warning per probe), `error` for 5xx. `http.error` (error
-level, with `err` and stack) accompanies 5xx responses raised inside Fastify; the client only sees
+level, with `err` and stack) accompanies 5xx responses raised inside the server; the client only sees
 `{"status":"error","error":"Internal error","requestId":…}`.
 
 Two blind spots of an `onResponse`-based log are covered separately, because they are exactly the abusive traffic:
@@ -60,7 +60,7 @@ Two blind spots of an `onResponse`-based log are covered separately, because the
   `status` and `bytes_out`; the request is not logged a second time if its handler still finishes.
 - **Requests Node rejects before routing** (malformed request line, oversized headers, header or request timeout) get
   `http.client_error` (`warn`): the error `code` (never the bytes) and `ip`, at most 10 per minute per listener, with
-  `suppressed` carrying the number dropped since the previous line. `ECONNRESET` is not logged. Node or Fastify still
+  `suppressed` carrying the number dropped since the previous line. `ECONNRESET` is not logged. The server still
   answers 400, 408 or 431 and closes the socket. There is no metric for these yet.
 
 ### Events
@@ -83,7 +83,7 @@ Two blind spots of an `onResponse`-based log are covered separately, because the
 | `app.start_failed` | error | `err` (a listener or data-source failure), or `code` (errno) and `storageDir` (the storage directory is unusable; checked before anything else loads) | Startup failed; the process exits 1. An invalid configuration is the exception: it prints only the aggregated `Invalid configuration:` message on stderr, no log line |
 | `http.request` | debug/info/warn/error | see above (`aborted: true` instead of `status`/`bytes_out` for an aborted request) | Every non-probe request |
 | `http.client_error` | warn | `code`, `ip`, `suppressed` | Node rejected a request before routing; rate limited, see above |
-| `http.error` | error | `err` | A 5xx raised in Fastify |
+| `http.error` | error | `err` | A 5xx raised inside the server |
 | `mcp.call` | info/debug/warn/error | `mcp.method`, `mcp.tool`, `outcome`, `duration_ms`, `reqId`, `result_bytes`, and for the validators `valid`, `errors`, `warnings` | One per MCP operation (below) |
 | `validation.completed` | info | `source` (`mcp`/`package`), `version`, `valid`, `errors`, `warnings`, `actions`, `functions`, `duration_ms` | A validation verdict (also "XML not well-formed"); not for busy, timeout or abort |
 | `groovy.daemon.start` | info | `slot`, `command` | A daemon process is spawned |
@@ -124,10 +124,10 @@ Two blind spots of an `onResponse`-based log are covered separately, because the
 | `shutdown.close_failed`, `shutdown.close_services_failed`, `shutdown.destroy_failed` | error | `err` | A close step failed |
 | `uncaughtException`, `unhandledRejection` | fatal | `err` | The process exits 1 |
 
-**`mcp.call`** is emitted by the MCP middleware for every operation that reaches it. Levels: `info` for a successful tool
+**`mcp.call`** is emitted for every MCP operation that reaches the tool layer. Levels: `info` for a successful tool
 call, `debug` for other successful methods (`tools/list` and the like are noisy), `warn` for a non-ok outcome, `error`
 for a thrown error that is not an abort. Lines with a non-`ok` outcome are limited to 10 per outcome per 10 seconds (a busy validator or a flood of bad calls would otherwise write one warning per request); the first line of the next window carries `suppressed` with the number dropped. The metrics and spans still count every call. `outcome` is one of `ok`, `error`, `rejected_limits`, `busy`, `timeout`,
-`aborted`. `mcp.tool` is a registered tool name or `unknown`. A request that xmcp rejects **before** the middleware runs
+`aborted`. `mcp.tool` is a registered tool name or `unknown`. A request the MCP layer rejects **before** the tool runs
 (input schema violations, unknown tool names) has no `mcp.call` line, no tool metric and no span; it is visible only as an
 `http.request` line with status 200.
 
@@ -138,14 +138,14 @@ failures to `store`, other 503s to `busy`; everything else, including a 404 for 
 
 ### Privacy guarantees
 
-Tested on the log output at `LOG_LEVEL=trace`, in unit tests and against the built server:
+Checked on the log output at `LOG_LEVEL=trace`, against the built server:
 
 - Request bodies, process XML, action code, uploaded content, file names, form fields, query strings and raw URLs never
   appear in a log line (the access log uses the route template).
 - `Authorization`, `Cookie`, `X-Api-Key` and `Set-Cookie` headers are redacted (`[Redacted]`) at the known paths: `req.headers`,
-  `res.headers`, a top-level `headers` and the `busboyOptions.headers` that `@fastify/multipart` logs at trace level. The paths
-  are exact (wildcard redaction made every line about four times slower) and the application logs no headers object of its own;
-  a plugin that logs headers under another key needs a path added in `logger.service.ts`.
+  `res.headers`, a top-level `headers` and the multipart parser's `busboyOptions.headers`, which is logged at trace level. The
+  paths are exact (wildcard redaction made every line about four times slower) and the server logs no headers object of its
+  own; headers logged under any other key would not be redacted.
 - **Batch ids are never logged** (the id is the bearer capability for the batch).
 - Daemon stderr and protocol text, which can echo user code, is clipped to 500 characters and rate limited.
 - Stack traces are logged for 5xx errors only; clients never receive them.
@@ -170,11 +170,11 @@ as they appear in the scrape. No metric label carries a batch id, IP, URL, file 
 
 **Units differ between the duration histograms**: `http.server.request.duration` is in **seconds**; `mcp.tool.duration` and
 `validation.duration` are in **milliseconds** (so a p95 of `0.3` is 300 ms for the first and 0.3 ms for the others).
-`/metrics` states the unit of each family in its `# UNIT` line, and a test checks the Unit column against it.
+`/metrics` states the unit of each family in its `# UNIT` line, and the Unit column below matches it.
 
 | Metric | Type | Unit | Labels | Notes |
 |---|---|---|---|---|
-| `mcp.tool.calls` | counter | `{call}` | `tool`, `outcome` | `tools/call` only; not seen for xmcp pre-middleware rejections |
+| `mcp.tool.calls` | counter | `{call}` | `tool`, `outcome` | `tools/call` only; not seen for calls the MCP layer rejects before the tool runs |
 | `mcp.tool.duration` | histogram | ms | `tool` | buckets 5 ms … 30 s |
 | `validation.duration` | histogram | ms | `source` | `source` is `mcp` or `package`; recorded for process verdicts (`validate_process`, packaging), not for `validate_action` |
 | `groovy.queue.length` | gauge | `{job}` | – | jobs waiting plus running |
@@ -218,7 +218,7 @@ trace-id based request ids, `X-Request-Id` is the correlation key for callers.
 | Span | Parent | Attributes |
 |---|---|---|
 | HTTP server span (`POST`, renamed to the route) | none (see above) | request method, scheme, status code, `http.route`, `url.path` (the route template or `unmatched`) |
-| `request` (Fastify) | HTTP server span | `http.route`, `url.path` (the route template or `unmatched`) |
+| `request` | HTTP server span | `http.route`, `url.path` (the route template or `unmatched`) |
 | `mcp <method> [<tool>]` (`mcp tools/call validate_action`, `mcp tools/list`) | `request` | `mcp.method`, `mcp.tool` (registered names only), `outcome`; status ERROR when `outcome=error` |
 | `validation.run` | the active span (MCP call or packaging request) | `source`, `version`, `valid`, `errors`, `warnings`, `actions`, `functions` |
 | `groovy.job` | the active span at submit time | `source`, `queue_wait_ms`, `duration_ms`, `result` (`ok`, `invalid`, `timeout`, `daemon_exit`, `dropped`, `aborted`), `timeout`; ERROR unless `ok`/`invalid` |
@@ -243,15 +243,15 @@ because the default resource detectors are replaced (see `OTEL_NODE_RESOURCE_DET
 
 ### How it starts
 
-`dist/ts/telemetry/telemetry.js` is the entry point. The image preloads it with
-`NODE_OPTIONS=--require /app/dist/ts/telemetry/telemetry.js`, and `index.ts` imports it first as a safety net (the module
-cache makes the two idempotent). The SDK starts **only if** `OTEL_SDK_DISABLED` is not `true` **and** at least one signal has
+The image preloads the telemetry module with
+`NODE_OPTIONS=--require /app/dist/ts/telemetry/telemetry.js`, and the server also loads it first on startup as a safety net
+(loading it twice is harmless). The SDK starts **only if** `OTEL_SDK_DISABLED` is not `true` **and** at least one signal has
 an exporter:
 
 - `OTEL_TRACES_EXPORTER` or `OTEL_METRICS_EXPORTER` names an exporter other than `none`, **or**
 - `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is set.
 
-Without that, no OpenTelemetry package is even loaded (tested), so an unconfigured deployment pays nothing. A signal with no
+Without that, no OpenTelemetry package is even loaded, so an unconfigured deployment pays nothing. A signal with no
 exporter stays off. SDK and exporter errors (a collector that refuses connections or times out) are logged as `telemetry.diag`, at most one line
 per message class per minute; otherwise they would be silent. A failing telemetry setup never stops the service: it writes
 `telemetry: failed to start OpenTelemetry, continuing without it: …` to stderr. The logs signal is forced to
@@ -297,15 +297,15 @@ preload, repeat it:
 NODE_OPTIONS="--require /app/dist/ts/telemetry/telemetry.js --max-old-space-size=384"
 ```
 
-Even without it, `index.ts` starts the SDK in the main process, but the preload is the documented route because it also
-covers anything loaded before `index.ts`. The Groovy daemons never inherit `NODE_OPTIONS` (their environment is a short
+Even without it, the server starts the SDK itself, but the preload is the documented route because it also covers anything
+loaded before the server's own startup. The Groovy daemons never inherit `NODE_OPTIONS` (their environment is a short
 allow-list).
 
 ## Dashboards and alerts
 
 Suggested starting points; thresholds are proposals to tune against your traffic. The alert rules themselves belong to the
-deployment repository. The queries use the Prometheus names and labels exactly as `/metrics` exposes them (a test scrapes the
-built server and checks every name and label below). `http_server_request_duration` is in seconds, `mcp_tool_duration` in
+deployment repository. The queries use the Prometheus names and labels exactly as `/metrics` exposes them (every name and
+label below was checked against a scrape of the running server). `http_server_request_duration` is in seconds, `mcp_tool_duration` in
 milliseconds.
 
 | Alert or SLO | Signal | Proposed threshold |
@@ -345,13 +345,12 @@ These are proposals. The measured host numbers in [Capacity](operations/capacity
 
 ## Known gaps
 
-- Schema-rejected tool calls and unknown tool names never reach the middleware: no `mcp.call`, no tool metric, no span.
+- Schema-rejected tool calls and unknown tool names never reach the tool layer: no `mcp.call`, no tool metric, no span.
 - Batches that expire inside a store call are not logged as `batch.expired`.
 - Metrics over OTLP are HTTP/JSON only.
 - Counters have no series until they are first incremented (see Metrics).
 - `http.client_error` and aborted requests have no metric, only the log lines (the client-error line is limited to 10 per
   minute per listener, in memory).
 - Blanked span attributes are exported as empty strings, not removed.
-- Only `groovy.job.timeouts` and `groovy.daemon.restarts` are not verified against a scrape by the documentation test (they
-  need a fault to appear).
-- Redaction paths are exact: a plugin that logs headers under a new key needs a path added in `logger.service.ts`.
+- Only `groovy.job.timeouts` and `groovy.daemon.restarts` were not verified against a scrape (they need a fault to appear).
+- Redaction paths are exact: headers logged under a key other than the ones listed under Privacy guarantees are not redacted.

@@ -6,7 +6,7 @@
 |---|---|---|
 | Node.js | 26.x | Runtime target (`engines` pins `^26.0.0`) |
 | pnpm | 12.16.1 | Declared in `packageManager`; `--frozen-lockfile` is used in CI |
-| `python3`, `make`, `g++`, `libxml2-dev` | system packages | Compile the `libxmljs5` native addon |
+| `python3`, `make`, `g++`, `libxml2-dev` | system packages | Build toolchain for the `libxmljs5` native addon (see [Native build problems](#native-build-problems)) |
 | Java 21 + Groovy 5.0.5 | needed for a ready server and for many tests | Action validation. Without `groovy` on `PATH` the server starts but `/ready` stays 503, and the real-Groovy tests skip themselves (CI fails if they do). |
 | podman or docker | optional | Valkey container for the Valkey tests; image build; `scripts/conformance.sh` |
 
@@ -19,7 +19,8 @@ pnpm start
 ```
 
 `pnpm dev` builds and starts in one step. The server listens on `127.0.0.1:3000` (public: `/mcp`, packaging, landing
-page) and `127.0.0.1:9090` (internal: `/health`, `/ready`, `/metrics`); `PETRIFLOW_MODE` is unset, so it runs in `LOCAL`
+page) and `127.0.0.1:9090` (internal: `/health`, `/ready`, `/metrics`); `PORT`, `HOST`, `INTERNAL_PORT` and
+`INTERNAL_HOST` change that. `PETRIFLOW_MODE` is unset, so it runs in `LOCAL`
 mode against the checked-in snapshot. Check `curl localhost:9090/ready` (503 until the Groovy warm-up has finished).
 Packaging batches go to `<os tmpdir>/petriflow-batches` unless `PACKAGE_BATCH_DIR` is set. An invalid environment prints
 one aggregated `Invalid configuration:` message and exits 1; a storage directory that cannot be written exits 1 with a
@@ -34,10 +35,16 @@ press Ctrl-C twice to skip the 5 s shutdown delay.
 | `pnpm build` | `xmcp build`, then `tsc -p tsconfig.build.json` (no bundling, no asset copy) |
 | `pnpm start` | `node --enable-source-maps dist/ts/index.js` |
 | `pnpm typecheck` | `tsc --noEmit -p tsconfig.test.json` (source and tests) |
-| `pnpm test` | `vitest run` (two projects, `unit` and `heavy`; heavy files run one at a time, see [Testing](development/testing.md#running)) |
+| `pnpm test` | `vitest run` (two projects, `unit` and `heavy`; heavy files run one at a time, see [Testing](testing.md#running)) |
 
 Build before typechecking or testing on a fresh checkout: `xmcp build` generates `.xmcp/`, and the `#xmcp/adapter` import
 resolves to it. That is also why CI runs build first.
+
+## Running from a source tree
+
+The build regenerates `.xmcp/` and compiles `src/ts` to `dist/ts/`. Nothing is bundled and no assets are copied: the
+server reads `src/public`, `src/groovy`, and `src/petriflow/snapshot` in place, so run it from a tree that keeps this
+layout (`package.json`, `.xmcp`, `dist`, `src`, `node_modules`) — the working directory does not matter.
 
 ## What the build produces
 
@@ -86,7 +93,7 @@ PETRIFLOW_MODE=REMOTE pnpm start
 
 This requires published `petriflow-vX.Y.Z.zip` assets on `petriflow/petriflow`, which do not exist yet. For testing the
 synchronization path without network access, the service accepts an injected fetcher — see
-[Testing](development/testing.md).
+[Testing](testing.md).
 
 ## Useful environment
 
@@ -99,7 +106,7 @@ OTEL_TRACES_EXPORTER=console                  # see traces on stdout
 OTEL_METRICS_EXPORTER=prometheus              # /metrics on the internal port
 ```
 
-All variables are listed in [Configuration](getting-started/configuration.md). New settings belong in
+All variables are listed in [Configuration](../docs/getting-started/configuration.md). New settings belong in
 `src/ts/services/config.service.ts` (and its test), never in ad-hoc `process.env` reads.
 
 ## Valkey locally
@@ -116,7 +123,8 @@ podman stop petriflow-valkey
 ## Scripts
 
 `scripts/load.mjs`, `scripts/capacity.mjs` and `scripts/conformance.sh` measure and verify a running server or image; see
-[Capacity](operations/capacity.md) and the [deployment contract](operations/deployment-contract.md#conformance-script).
+[Load and abuse testing](load-and-abuse-testing.md) and the
+[deployment contract](../docs/operations/deployment-contract.md#conformance-script).
 
 ## Where to change things
 
@@ -129,11 +137,19 @@ podman stop petriflow-valkey
 | Listeners, probes, shutdown, headers, access log | `src/ts/http/` |
 | XML safety limits | `src/ts/services/xml-guard.ts` |
 | Groovy nesting limit | `src/ts/services/groovy-nesting.ts` |
-| An environment variable | `src/ts/services/config.service.ts` (+ test, + [Configuration](getting-started/configuration.md)) |
+| An environment variable | `src/ts/services/config.service.ts` (+ test, + [Configuration](../docs/getting-started/configuration.md)) |
 | Packaging limits and routes | `src/ts/routes/application-package.route.ts`, `src/ts/services/app-packaging.service.ts` |
 | A batch store | `src/ts/services/package-batch-*.ts` (run the contract suite) |
 | Groovy pool | `src/ts/services/action-validation.service.ts`, `src/groovy/Validator.groovy` |
 | Metrics and spans | `src/ts/telemetry/` |
-| Release sync | `src/ts/services/release-sync.service.ts` |
+| Release sync | `src/ts/services/release-sync.service.ts` (archive layout: [Release archive contract](release-archive-contract.md)) |
 
-See [Extending the server](development/extending.md) for the conventions each of these follows.
+See [Extending the server](extending.md) for the conventions each of these follows.
+
+## Native build problems
+
+`libxmljs5` is a native addon and is deliberately not bundled. It must exist in `node_modules` for the same platform and
+Node ABI. In a source checkout `pnpm install` compiles it, so install `python3`, `make`, `g++`, and `libxml2-dev` first
+(`pnpm-workspace.yaml` allows its postinstall build). The Docker image
+builds the addon against the same Node ABI and Alpine base as its runtime stage, and the runtime bundle targets Node 26 on
+Alpine (musl); a glibc host needs a matching build, not that bundle.

@@ -109,7 +109,7 @@ and may return a promise; the service awaits every rule.
 - Use the shared helpers in `rules/helpers.ts` (`childText`, `findRootChildren`, `isJavaIdentifier`,
   `JAVA_RESERVED_WORDS`, `GROOVY_RESERVED_WORDS`, `parseInteger`) instead of re-implementing DOM walks.
 - The rule name is the identifier clients see in `issues[].rule`, so keep it stable and add it to the documentation in
-  [Validation](using/validation.md).
+  [Validation](../docs/using/validation.md).
 - Rules are enabled by default and can be disabled with `PETRIFLOW_DISABLED_RULES`.
 
 ## Application packaging endpoints
@@ -142,27 +142,44 @@ Rules for changes here:
 - A new store implements the whole `PackageBatchStore` interface and must pass the contract suite in
   `test/services/package-batch-store.contract.ts`.
 
-See [Application packaging](operations/application-packaging.md) for the endpoint contract and limits.
+See [Application packaging](../docs/operations/application-packaging.md) for the endpoint contract and limits.
 
 ## Add an environment variable
 
 Add it to the schema in `src/ts/services/config.service.ts` (units: `*_BYTES` bytes, `*_MS` milliseconds, plain integers;
 `*_MS` variables use `ms(min)`, which also caps them at 2147483647; decide what `0` means), to
-`test/services/config.service.test.ts`, and to the tables in [Configuration](getting-started/configuration.md). Read it
+`test/services/config.service.test.ts`, and to the tables in [Configuration](../docs/getting-started/configuration.md). Read it
 through `getConfig()`; never from `process.env` directly. A setting that is legal but risky on a public server can add a
 startup warning in `config-warnings.ts`.
 
 ## Updating documentation
 
-A new tool, resource, or rule is user-visible. Update the matching page under `docs/` in the same change — `using/tools.md`,
-`using/resources.md`, or `using/validation.md` — plus the environment-variable lists if the surface changed.
+Two documentation trees, two audiences:
+
+- **`docs/`** is the public user and administrator documentation, published online. It describes behaviour, settings and
+  operations for people who connect a client or run the server without cloning the repository. **Rules: no source paths,
+  module or service names, scripts, test files or build commands there.** Anything that needs source knowledge does not
+  belong in `docs/`.
+- **`internal-docs/`** is for contributors and maintainers (architecture, local setup, extending, testing, CI and
+  releases, load and abuse testing, the release archive contract). Plain Markdown with relative links; links to public
+  pages point into `../docs/`. [`AGENTS.md`](../AGENTS.md) remains the dense list of design constraints; do not copy it
+  here.
+
+A new tool, resource, or rule is user-visible. Update the matching page under `docs/` in the same change —
+`docs/using/tools.md`, `docs/using/resources.md`, or `docs/using/validation.md` — plus the environment-variable lists in
+`docs/getting-started/configuration.md` if the surface changed. Write it for the public reader: what it does and how to
+use it, not how it is implemented; implementation notes go in `internal-docs/`.
+
+`docs/operations/observability.md` is parsed by `test/telemetry/doc-metrics.test.ts` (metric tables and alert queries are
+checked against a scrape of the built server). Change a metric name, unit or label and that page together, and keep the
+table and alert-query formatting intact.
 
 ## Conventions
 
 - One exported default per file, named after the file.
 - Descriptions are user-facing text: say what the thing does, not how it is implemented.
 - Never log with `console`; use `getLogger()` and give every structured line an `event` name (see
-  [Observability](operations/observability.md#events)). Never log request bodies, XML, action code, file names, query
+  [Observability](../docs/operations/observability.md#events)). Never log request bodies, XML, action code, file names, query
   strings or batch ids. A line that an attacker can trigger per request is rate limited (`allowLog`) or logged on state
   change only (`FailureLog`).
 - A new entry point imports `./telemetry/telemetry` first and `./startup-guard` second.

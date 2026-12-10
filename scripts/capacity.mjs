@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Measures peak memory and CPU of a running Petriflow server under controlled load, to fill the sizing formula
-// of docs/operations/deployment-contract.md and to write docs/operations/capacity.md.
+// of docs/operations/deployment-contract.md. Copy the results into docs/operations/capacity.md by hand; how the numbers
+// are produced is described in internal-docs/load-and-abuse-testing.md.
 //
 //   node scripts/capacity.mjs --self-test [--out capacity.json]           spawn dist/ts/index.js and measure it
 //   node scripts/capacity.mjs --url http://host:3000 --pid 1234 [--out f]   an already running local server (process tree)

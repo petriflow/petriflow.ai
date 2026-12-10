@@ -1,31 +1,25 @@
-**Getting started**
+**Overview**
 
-- [Installation](getting-started/installation.md)
-- [Configuration](getting-started/configuration.md)
+- [Petriflow MCP Server](README.md)
+
+**For users**
+
 - [Connect a client](getting-started/connect-a-client.md)
-
-**Using the server**
-
 - [Tools](using/tools.md)
 - [Resources](using/resources.md)
 - [Validation](using/validation.md)
 - [Versions and modes](using/versions-and-modes.md)
-- [Troubleshooting](using/troubleshooting.md)
+- [Application packaging](operations/application-packaging.md)
 
-**Operating**
+**For administrators**
 
+- [Installation](getting-started/installation.md)
+- [Configuration](getting-started/configuration.md)
 - [Deployment](operations/deployment.md)
 - [Deployment contract](operations/deployment-contract.md)
 - [Scaling](operations/scaling.md)
 - [Observability](operations/observability.md)
 - [Capacity](operations/capacity.md)
 - [Synchronization](operations/synchronization.md)
-- [Application packaging](operations/application-packaging.md)
-- [Releases](operations/releases.md)
-
-**Developing**
-
-- [Architecture](development/architecture.md)
-- [Local setup](development/local-setup.md)
-- [Extending the server](development/extending.md)
-- [Testing](development/testing.md)
+- [Upgrading](operations/releases.md)
+- [Troubleshooting](using/troubleshooting.md)

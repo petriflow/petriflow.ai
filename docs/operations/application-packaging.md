@@ -6,6 +6,7 @@ The server can package Petriflow process XMLs and a cloud NAE `manifest.xml` int
 
 The endpoints live on the **public** listener (default port 3000), are **anonymous by design**, and are protected by
 limits, per-client quotas and deadlines rather than by authentication. Put TLS and request rate limiting in front of them.
+Every limit on this page can be changed; see [Configuration](getting-started/configuration.md#application-packaging).
 
 ## One-shot package
 
@@ -38,8 +39,8 @@ application, is rejected. When `manifest.xml` is supplied, the uploaded process 
 followed by `â€¦ and N more`.
 
 Ids are compared case-sensitively. `app/Foo` and `app/foo` are two processes in the memory and Valkey stores and in a
-filesystem store on a case-sensitive `PACKAGE_BATCH_DIR`; on a case-insensitive directory the second one is a `409`. In the
-resulting ZIP the two entries would collide when extracted on macOS or Windows, so avoid ids that differ only by case.
+filesystem store on a case-sensitive `PACKAGE_BATCH_DIR`; on a case-insensitive directory the second one is a `409`. The
+two entries would also collide when the ZIP is extracted on macOS or Windows, so avoid ids that differ only by case.
 
 **XML metadata fields** (`name`, `version`, `description`, `author`, `title`) are written into the manifest, so a value with
 a character that XML 1.0 cannot represent (control characters other than tab, line feed and carriage return, U+FFFE,
@@ -79,7 +80,7 @@ batches, is **ingress work** (see [SECURITY.md](https://github.com/petriflow/pet
 
 | Store | Used when | Properties |
 |---|---|---|
-| Filesystem | default (no `VALKEY_ADDRESSES`) | Directories under `PACKAGE_BATCH_DIR` (`/app/batches` in the image). Bytes are not in the Node heap; batches survive a restart when the directory is persistent; shared between instances only on a shared volume and then best effort. `meta.json` contains the client key (the IPv4 address, or the `/64` prefix of an IPv6 client) for the batch lifetime. Directory `0700`, files `0600`. A failed write (for example disk full) leaves no temporary file behind. |
+| Filesystem | default (no `VALKEY_ADDRESSES`) | Directories under `PACKAGE_BATCH_DIR` (`/app/batches` in the image). Uploaded bytes are kept on disk, not in memory; batches survive a restart when the directory is persistent; shared between instances only on a shared volume and then best effort. The batch's metadata file holds the client key (the IPv4 address, or the `/64` prefix of an IPv6 client) for the batch lifetime. Directory `0700`, files `0600`. A failed write (for example disk full) leaves no temporary file behind. |
 | Valkey | `VALKEY_ADDRESSES` set | Shared by all instances, global limits are exact. |
 | Memory | `PACKAGE_BATCH_STORE=memory` | Explicit opt-in, lost on restart, not shared. |
 
@@ -95,7 +96,8 @@ its place even if validation outlasts the idle window. Expired batches are swept
 
 ## Limits
 
-Every limit is an environment variable ([Configuration](getting-started/configuration.md#application-packaging)).
+Every limit is an environment variable; the defaults are below and are described in
+[Configuration](getting-started/configuration.md#application-packaging).
 
 | Limit | Variable | Default |
 |---|---|---|
@@ -119,14 +121,14 @@ Every limit is an environment variable ([Configuration](getting-started/configur
 declares (also when a batch starts: a 5 MiB manifest could otherwise declare hundreds of thousands) and the processes of
 a batch; each answers `413` (`Application package exceeds the process limit`).
 
-Uploads are buffered in memory while they are read, which is why concurrency is capped. The per-client quotas use the
-client key derived from `request.ip` (IPv4 address, IPv4-mapped IPv6 as IPv4, other IPv6 per `/64`): set `TRUST_PROXY` to
-your ingress, or every client behind it shares one quota. The request deadline covers reading the body only (not
+Uploads are buffered in memory while they are read, which is why concurrency is capped. The per-client quotas use a client
+key derived from the client's IP address (IPv4 address, IPv4-mapped IPv6 as IPv4, other IPv6 per `/64`): set `TRUST_PROXY`
+to match your ingress, or every client behind it shares one quota. The request deadline covers reading the body only (not
 validation or zipping); when it expires the read is abandoned, the buffers are dropped and the slot is freed. A client
 that disconnects frees its slot the same way and cancels its queued Groovy jobs.
 
 **Slots are held until the response has been written.** A ZIP queued for a client that does not read it is still memory,
-so a request keeps its global and per-client slot until the response `finish`es or the connection closes. Writing the
+so a request keeps its global and per-client slot until the response has been fully sent or the connection closes. Writing the
 response is bounded by `PACKAGE_RESPONSE_TIMEOUT_MS` (wall clock, default 2 min): on expiry the socket is destroyed, the
 slots are freed and `package.response_timeout` is logged. A slow reader therefore counts against the upload limits for up
 to two minutes, and a legitimate client on a link slower than about 3.5 Mbit/s cannot download a 50 MiB package in time;
@@ -157,12 +159,12 @@ Error bodies are JSON `{"status": "error" | "not_found" | "invalid", "error": "â
 | `429` | The client has too many open batches | `Retry-After: 30` |
 | `503` | Too many packaging requests in progress on this instance | `Retry-After: 5` |
 | `503` | Open batches or retained bytes are full | `Retry-After: 30` |
-| `503` | The validator is busy, timed out or unavailable (`ValidationUnavailableError`) | `Retry-After: 5` |
+| `503` | The validator is busy, timed out or unavailable | `Retry-After: 5` |
 | `503` | The batch store failed or cannot start (Valkey down, disk full, directory not writable), or a store lost data (`complete` found fewer processes than the batch counted) | `Retry-After: 5` |
 | `503` | Any other validator exception | none |
 
-A client that disconnects gets no answer (the request is counted internally as 499 and logged as `package.rejected` with
-reason `aborted`). Every rejection is logged as `package.rejected` and counted in the `package.rejected` metric with a
+A client that disconnects gets no answer (the request is logged as `package.rejected` with reason `aborted`). Every
+rejection is logged as `package.rejected` and counted in the `package.rejected` metric with a
 closed `reason` label; see [Observability](operations/observability.md).
 
 ### Validation: 422 versus 503
@@ -187,6 +189,6 @@ The packaging endpoints send **no CORS headers by default**, so browsers refuse 
 matching `Origin` values get `Access-Control-Allow-Origin: <origin>`, `Vary: Origin` and
 `Access-Control-Expose-Headers: Content-Disposition, Retry-After`, and `OPTIONS` preflights answer `204` with
 `POST, DELETE, OPTIONS`, `Content-Type` and `Access-Control-Max-Age: 600`. `*` is rejected at startup. This setting does not
-touch `/mcp`, whose responses carry `Access-Control-Allow-Origin: *` from the MCP adapter.
+touch `/mcp`, whose responses always carry `Access-Control-Allow-Origin: *`.
 
 The endpoints are not authenticated. Protect them at the ingress or reverse proxy, as you do for `/mcp`.

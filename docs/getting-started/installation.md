@@ -1,7 +1,8 @@
 # Installation
 
-Three ways to run the server, in order of preference: the published Docker image, the standalone runtime bundle, or a
-local build. All of them serve the same HTTP API and need no Petriflow download in the default mode.
+Two ways to run the server, in order of preference: the published Docker image or the standalone runtime bundle. Both
+serve the same HTTP API and need no Petriflow download in the default mode. The server listens on `127.0.0.1:3000`
+(public) and `127.0.0.1:9090` (internal) by default; `PORT`, `HOST`, `INTERNAL_PORT` and `INTERNAL_HOST` change that.
 
 ## Docker (recommended)
 
@@ -54,27 +55,6 @@ image does); without them the validators answer "validator
 busy/unavailable" and `/ready` stays `503` (the server starts but never reports ready), while the other tools are
 unaffected. The Docker image is the supported artifact because it already provides this environment.
 
-## From source
-
-Requirements:
-
-- Node.js 26 (the `engines` field pins `^26.0.0`)
-- pnpm 12.16.1 (declared in `packageManager`)
-- Build toolchain for the `libxmljs5` native module: `python3`, `make`, `g++`, and `libxml2-dev`
-
-```bash
-pnpm install
-pnpm build      # xmcp build + tsc (no bundling)
-pnpm start      # node --enable-source-maps dist/ts/index.js
-```
-
-`pnpm dev` runs `build` and then `start` in one step. The server listens on `127.0.0.1:3000` (public) and
-`127.0.0.1:9090` (internal) by default; `PORT`, `HOST`, `INTERNAL_PORT` and `INTERNAL_HOST` change that.
-
-The build regenerates `.xmcp/` and compiles `src/ts` to `dist/ts/`. Nothing is bundled and no assets are copied: the
-server reads `src/public`, `src/groovy`, and `src/petriflow/snapshot` in place, so run it from a tree that keeps this
-layout (`package.json`, `.xmcp`, `dist`, `src`, `node_modules`) — the working directory does not matter.
-
 ## Verifying an installation
 
 1. `GET http://127.0.0.1:9090/health` returns `{"status":"ok"}` and `GET /ready` returns `200` (the internal port, not
@@ -92,3 +72,4 @@ snapshot in `LOCAL` mode. See [Troubleshooting](using/troubleshooting.md).
 - [Configuration](getting-started/configuration.md) — modes, storage, feature flags
 - [Deployment](operations/deployment.md) — ports, volumes, reverse proxy, probes
 - [Deployment contract](operations/deployment-contract.md) — what the image requires and exposes
+- [Upgrading](operations/releases.md) — versioning, release artifacts, upgrade notes

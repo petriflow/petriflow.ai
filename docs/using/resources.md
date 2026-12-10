@@ -1,7 +1,7 @@
 # Resources
 
-The same language data the tools return is also exposed as MCP resources, which clients can attach to a conversation
-or read directly. URIs use the `petriflow://` scheme and mirror the release layout.
+The language data that the [tools](using/tools.md) return is also available as MCP resources. Clients can attach them to a
+conversation or read them directly. URIs use the `petriflow://` scheme and mirror the layout of a Petriflow release.
 
 ## Endpoints
 
@@ -24,17 +24,17 @@ are returned as text with the matching MIME type.
 
 ## Version placeholders
 
-Every `{version}` placeholder accepts a concrete SemVer or `latest`. Completion suggests the versions from the active
-catalog — the synchronized catalog in `REMOTE` mode, the single bundled version in `LOCAL` mode. Completion is local: it
-never triggers a GitHub request.
+Every `{version}` placeholder accepts a concrete SemVer or `latest`. Your client can suggest versions from the active
+catalog: the synchronized catalog in `REMOTE` mode, the single bundled version in `LOCAL` mode. These suggestions come
+from the server's own catalog and never trigger a GitHub request.
 
 ## Resources or tools?
 
-They read the same service and return the same data, so pick by client behaviour:
+Both return the same data, so choose by how your client works:
 
-- **Tools** are chosen by the model and return structured content the client can validate against a schema. Better for
-  tool-using agents.
-- **Resources** are attached or browsed by the user and returned as text. Better for reading a schema into context,
+- **Tools** are chosen by the model and return structured content the client can validate against a schema. They suit
+  tool-using agents best.
+- **Resources** are attached or browsed by the user and returned as text. They suit reading a schema into context,
   comparing two releases, or keeping a reference open while modelling.
 
 Reading a resource for a version whose files are missing fails the same way the equivalent tool does; see

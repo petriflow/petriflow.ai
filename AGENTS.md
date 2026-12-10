@@ -1,5 +1,10 @@
 # AGENTS.md
 
+Documentation is split by audience: `docs/` is the public, published documentation for users and administrators of the
+server (no source paths, module names or contributor workflow there), and `internal-docs/` holds contributor and
+maintainer documentation (architecture, local setup, extending, testing, CI and releases, load and abuse testing). This
+file stays the dense reference for design constraints; do not copy it into `internal-docs/`.
+
 MCP server for Petriflow, built on [xmcp](https://xmcp.dev) + Fastify. Tools are auto-discovered from
 `src/ts/tools/*.tool.ts`. It is meant to run anonymously on the public internet: every input is bounded and every
 failure mode has a defined status. Keep that when changing code.

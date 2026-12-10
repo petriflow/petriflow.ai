@@ -47,7 +47,9 @@ docker run -d --name petriflow-mcp \
 ```
 
 In `LOCAL` mode `/app/storage` is rebuilt at every start, so a tmpfs is enough. Podman does not accept `uid=`/`gid=` on
-tmpfs; use `mode=1777` there. `bash scripts/conformance.sh <image>` runs this posture against an image; see the contract.
+tmpfs; use `mode=1777` there. A [conformance script](https://github.com/petriflow/petriflow.ai/blob/main/scripts/conformance.sh)
+published with the project runs this posture against an image; see the
+[deployment contract](operations/deployment-contract.md#conformance-script).
 
 ## Health and readiness
 
@@ -135,7 +137,7 @@ unknown ids is also the proxy's job. Behind a proxy keep the keep-alive timeout 
 75 s) above the proxy's upstream idle timeout. A client that does not read a finished package is cut off after
 `PACKAGE_RESPONSE_TIMEOUT_MS` (2 min), so a client behind a slow link may need a larger value.
 
-CORS: `/mcp` responses carry `Access-Control-Allow-Origin: *` from the MCP adapter, but `OPTIONS /mcp` is a 404 without CORS
+CORS: `/mcp` responses carry `Access-Control-Allow-Origin: *` from the server itself, but `OPTIONS /mcp` is a 404 without CORS
 headers: preflights are not answered, so browser pages that send a JSON `Content-Type` cannot call `/mcp` cross-origin
 (deliberate; MCP clients and server-side proxies are the callers). A browser integration goes through its own backend or a
 gateway that terminates CORS. The packaging endpoints send no CORS headers unless `CORS_PACKAGING_ORIGINS` lists the

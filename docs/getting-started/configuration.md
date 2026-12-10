@@ -1,8 +1,8 @@
 # Configuration
 
 The server is configured entirely through environment variables. There is no config file. Every variable below is read
-and validated once, at startup, by `src/ts/services/config.service.ts`; the effective values (without Valkey
-credentials) are logged as the `config.effective` event.
+and validated once, at startup; the effective values (without Valkey credentials) are logged as the `config.effective`
+event.
 
 The **Since** column says when a variable appeared: `1.0` and `1.1` are released versions, `new` means it was added by
 the public-deployment hardening release (see the [changelog](https://github.com/petriflow/petriflow.ai/blob/main/CHANGELOG.md)).
@@ -53,19 +53,19 @@ The server runs two listeners: a **public** one (`/mcp`, `/applications/*`, the 
 | `INTERNAL_HOST` | value of `HOST` | address | Internal bind address. The image sets `0.0.0.0` so the orchestrator can probe; keeping the port off public routes is the deployer's job. | new |
 | `TRUST_PROXY` | `false` | see below | How `request.ip` (the per-client quota key and the `ip` log field) is derived. | new |
 | `HTTP_CONNECTION_TIMEOUT_MS` | `0` | ms, `0` = none | Socket idle timeout of Node's HTTP server. | new |
-| `HTTP_HEADERS_TIMEOUT_MS` | `10000` | ms, ≥ 1 | Time a client has to send the request headers. Clamped to `HTTP_REQUEST_TIMEOUT_MS` when that is non-zero. Node checks connections once per second (the server sets `connectionsCheckingInterval` to 1000 ms; Node's default is 30 s), so a slow client is cut off within about this value plus 1 s (answer 408). | new |
+| `HTTP_HEADERS_TIMEOUT_MS` | `10000` | ms, ≥ 1 | Time a client has to send the request headers. Clamped to `HTTP_REQUEST_TIMEOUT_MS` when that is non-zero. The server checks connections once per second, so a slow client is cut off within about this value plus 1 s (answer 408). | new |
 | `HTTP_REQUEST_TIMEOUT_MS` | value of `PACKAGE_REQUEST_TIMEOUT_MS` (300000) | ms, `0` = none | Node's whole-request timeout on the public listener; it must allow the slowest permitted upload. The internal listener uses a fixed 30 s. `0` logs the warning `config.public_request_timeout_off` at startup: a slow client can then hold a connection and its buffers indefinitely. | new |
 | `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `75000` | ms, ≥ 1 | Idle keep-alive connection timeout. Keep it above the load balancer's idle timeout. | new |
 | `MAX_REQUESTS_PER_SOCKET` | `0` | count, `0` = unlimited | Requests served per connection before it is closed. | new |
 | `CORS_PACKAGING_ORIGINS` | *(empty)* | comma-separated origins | Browser origins allowed to call `/applications/*`. Exact origins only (`https://app.example.com`, optional port; no path, no trailing slash, no `*`). Empty = no CORS headers. | new |
 
 `TRUST_PROXY` accepts `false`, `true`, a **hop count** (`1`; `0` means `false`) or a comma-separated list of IP
-addresses, CIDR ranges and the Fastify keywords `loopback`, `linklocal`, `uniquelocal`. Prefer a CIDR list. Two
+addresses, CIDR ranges and the keywords `loopback`, `linklocal`, `uniquelocal`. Prefer a CIDR list. Two
 entries are refused at startup because they would trust every address or never match: any `/0` range (`0.0.0.0/0`,
 `::/0`; use `TRUST_PROXY=true` if that is what you mean) and IPv6 zone ids (`fe80::1%eth0`).
 
-A hop count trusts the connecting peer unconditionally (a recorded shortcut in `server-options.ts`), so a client that can
-reach the port directly can spoof its address. **Count the proxies exactly**: a hop count larger than the real number of
+A hop count trusts the connecting peer unconditionally, so a client that can reach the port directly can spoof its
+address. **Count the proxies exactly**: a hop count larger than the real number of
 proxies lets a client choose its own `request.ip` with the left-most `X-Forwarded-For` entry and rotate past the
 per-client quotas. Without a trusted proxy configured, every client behind an ingress shares the ingress address and
 therefore one per-client quota; the server logs the warning `config.trust_proxy_off` at startup when `TRUST_PROXY` is
@@ -157,8 +157,8 @@ page, including secrets, reach the JVM.
 | `DEPLOY_ENV` | *(unset)* | text | Added to every log line as `deployment.environment` and to the OpenTelemetry resource. | new |
 | `HOSTNAME` | *(set by the runtime)* | text | Logged as `host.name`; not validated and not part of the config object. | new |
 
-OpenTelemetry is configured with the standard `OTEL_*` variables, read by the telemetry preload rather than by
-`config.service.ts`. See [Observability](operations/observability.md#opentelemetry) for the full list, the Prometheus
+OpenTelemetry is configured with the standard `OTEL_*` variables. They are read separately by the telemetry preload, so
+they are not part of the validated configuration above and are not listed in `config.effective`. See [Observability](operations/observability.md#opentelemetry) for the full list, the Prometheus
 setup and the `NODE_OPTIONS` note.
 
 ## Modes, data and files
@@ -166,7 +166,7 @@ setup and the `NODE_OPTIONS` note.
 | Variable | Default | Meaning | Since |
 |---|---|---|---|
 | `PETRIFLOW_MODE` | `LOCAL` | `LOCAL` uses the bundled snapshot and makes no outgoing requests; `REMOTE` synchronizes GitHub releases and exposes `POST /admin/petriflow/sync` on the internal port. | 1.1 |
-| `APP_ROOT` | nearest ancestor of the code with a `package.json` (`/app` in the image) | Root of the installation. Assets (`src/groovy`, `src/public`, `src/petriflow/snapshot`) are read from here. | new |
+| `APP_ROOT` | the install root, found automatically (`/app` in the image) | Root of the installation: the directory that holds the server's own files, including the bundled validator, landing page and snapshot. Relative storage and cache defaults below are based on it. | new |
 | `PETRIFLOW_STORAGE_DIR` | `<app root>/storage` | Where installed Petriflow versions are written. Mandatory writable: the server does not start without it. | new |
 | `PETRIFLOW_CACHE_FILE` | `<app root>/cache.json` | Version-list cache; written only in `REMOTE` mode. In a read-only root filesystem point it under a writable path. | new |
 
@@ -202,8 +202,8 @@ outside an orchestrated deployment.
 
 ### LOCAL (default)
 
-Startup validates and installs the single checked-in snapshot from `src/petriflow/snapshot/`, read in place (nothing is
-copied by the build). The server exposes only that SemVer, `latest` resolves to it, and no GitHub request is made.
+Startup validates and installs the bundled snapshot, a single Petriflow version that ships inside the image or runtime
+bundle. The server exposes only that SemVer, `latest` resolves to it, and no GitHub request is made.
 The internal `POST /admin/petriflow/sync` route does not exist (it answers 404).
 
 A missing or invalid snapshot stops startup. The bundled snapshot is never replaced by a remote release.
@@ -219,7 +219,7 @@ but cannot install their data. Set `PETRIFLOW_MODE=REMOTE` only when the upstrea
 
 ## Storage and cache
 
-Both live under the app root unless relocated:
+Both live under the install root (`APP_ROOT`) unless relocated:
 
 | Path | Contents | Recreatable |
 |---|---|---|
@@ -233,12 +233,13 @@ snapshot files, so an upgraded image is never served stale data from an old volu
 
 ## Authentication
 
-The server does not authenticate anything. `/mcp` and `/applications/*` are anonymous by design on the public listener;
-the internal listener (`/health`, `/ready`, `/metrics`, `/admin/*`) must never be reachable from untrusted networks. See
+The server does not authenticate anything, and no variable turns authentication on. `/mcp` and `/applications/*` are
+anonymous by design on the public listener; the internal listener (`/health`, `/ready`, `/metrics`, `/admin/*`) must
+never be reachable from untrusted networks. Put TLS and rate limiting at your reverse proxy or ingress. See
 [SECURITY.md](https://github.com/petriflow/petriflow.ai/blob/main/SECURITY.md).
 
 ## Next
 
 - [Connect a client](getting-started/connect-a-client.md)
 - [Deployment contract](operations/deployment-contract.md) — ports, probes, writable paths, sizing
-- [Synchronization](operations/synchronization.md) — the admin endpoint and archive contract
+- [Synchronization](operations/synchronization.md) — the admin endpoint and when synchronization runs

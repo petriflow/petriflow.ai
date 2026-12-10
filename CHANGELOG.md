@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This release hardens the server for anonymous use on the public internet. Read the **Changed** section before upgrading:
 health endpoints, the admin endpoint, the container user and the build moved.
 
+### Documentation
+
+- The published documentation in `docs/` is now written for users and administrators of the server only. Contributor and
+  maintainer documentation (architecture, local setup, extending, testing, CI and releases, load and abuse testing) moved
+  to `internal-docs/`. The release page is now the "Upgrading" page.
+
 ### Security
 
 - The Groovy action validator no longer runs code from the action while compiling. Annotations such as `@ASTTest` and
