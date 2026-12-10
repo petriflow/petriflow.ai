@@ -49,7 +49,7 @@ starve each other in parallel: `test/integration/**`, `test/abuse/**`, `test/tel
 | `test/logging/` | Log events, access log, privacy (nothing sensitive in any line at `trace`) |
 | `test/telemetry/` | Metrics, spans, Prometheus route, the zero-overhead guarantee, OTLP end to end, the diag logger, the event-loop gauge, and `doc-metrics.test.ts`, which parses the tables and alert queries of `observability.md` and checks every metric name, unit and label against a scrape of the built server |
 | `test/integration/` | Built-server behaviour: singleton registry, shutdown timeline, observability, multi-instance, startup failures (bad config, unusable storage), a two-daemon pool |
-| `test/abuse/` | The abuse suite against the built server (run by hand, see [Capacity](operations/capacity.md#abuse-suite)) |
+| `test/abuse/` | The abuse suite against the built server (run by hand, see [Load and abuse testing](load-and-abuse-testing.md#abuse-suite)) |
 | `test/scripts/` | Tests of the CI helper scripts |
 | `test/helpers/` | Shared fakes (for example a fake Groovy daemon) |
 
@@ -79,6 +79,27 @@ Tests never live under `src/`. `tsconfig.test.json` includes both trees, so test
 33 behaviours (create, add, duplicate ids, limits, per-client quotas, TTLs, lifetime, complete, delete, sweep, concurrent
 adds, hostile ids). The memory, filesystem and Valkey stores each call it; a new store must pass it. Clock-driven tests are
 skipped for stores whose TTL is server-side (`fakeClock: false`, Valkey).
+
+## Multi-instance test
+
+`test/integration/multi-instance.integration.test.ts` starts two built server processes that share one Valkey (and a third
+one pointed at a closed Valkey port) and checks the shared-batch behaviour. It needs a built server and a Valkey:
+
+```bash
+pnpm build
+podman run -d --rm --name petriflow-valkey -p 6379:6379 docker.io/valkey/valkey:8
+PETRIFLOW_TEST_SERVER_PATH=dist/ts/index.js VALKEY_ADDRESSES=127.0.0.1:6379 \
+  pnpm vitest run test/integration/multi-instance.integration.test.ts
+podman stop petriflow-valkey
+```
+
+It verifies that an MCP `initialize` on one instance and `tools/call` on another both work, one-shot packaging on either
+instance, a batch created on A, extended on B and completed on A, a parallel add of the same process id from A and B
+(exactly one 200 and one 409, five rounds), the per-client quota being global across both instances, unknown and malformed
+batch ids answering 404 everywhere, and a third instance with an unreachable Valkey answering 503 on the batch endpoints
+while `/mcp`, one-shot packaging, `/health` and `/ready` stay 200. A single-instance filesystem flow runs in the same file
+without Valkey. For the operational behaviour this covers, see
+[Scaling](../docs/operations/scaling.md#batch-stores).
 
 ## CI assertion that nothing guarded was skipped
 
@@ -144,4 +165,5 @@ A regression test for a bug is written first and watched failing; a test that pa
 
 The pipeline is `Groovy setup → build → typecheck → test (with a Valkey service and the built server) → no-skips assertion`.
 Build is first because it generates the adapter; a green local `pnpm typecheck` without a build is not reproducible in CI.
-The abuse suite is not part of CI; run it by hand (see [Capacity](operations/capacity.md#abuse-suite)). See [Releases](operations/releases.md).
+The abuse suite is not part of CI; run it by hand (see [Load and abuse testing](load-and-abuse-testing.md#abuse-suite)).
+See [CI and releases](ci-and-releases.md).

@@ -3,7 +3,8 @@
 An [MCP](https://modelcontextprotocol.io) server for [Petriflow](https://github.com/petriflow/petriflow), built
 with [xmcp](https://xmcp.dev) + Fastify. It exposes Petriflow tools to MCP-compatible AI clients over HTTP.
 
-See the [project documentation](docs/README.md) for user, server administration, and developer guides.
+See the [documentation](docs/README.md) for using and running the server. Contributor and maintainer guides are in
+[internal-docs](internal-docs/README.md).
 
 ## Getting Started
 
@@ -42,7 +43,7 @@ curl http://127.0.0.1:9090/ready
 - `pnpm typecheck` — type-check source and test files
 - `pnpm test` — run Vitest once (no watch mode; the `unit` project in parallel, the `heavy` server and JVM files one at a
   time); `PETRIFLOW_TEST_SERVER_PATH=dist/ts/index.js` and `VALKEY_ADDRESSES` enable the end-to-end and Valkey tests (see
-  [Testing](docs/development/testing.md))
+  [Testing](internal-docs/testing.md))
 - `pnpm start` — run the already-built server (`node --enable-source-maps dist/ts/index.js`)
 
 ## Project Structure
@@ -173,28 +174,20 @@ vulnerabilities privately as described in SECURITY.md.
   ports, probes, shutdown, writable paths, sizing, conformance script
 - [Scaling](docs/operations/scaling.md) — replicas, batch stores, Valkey
 - [Observability](docs/operations/observability.md) — logs, metrics, traces, alerts
-- [Capacity](docs/operations/capacity.md) — measurements, load scripts, abuse suite
+- [Capacity](docs/operations/capacity.md) — measurements and sizing
 - [Application packaging](docs/operations/application-packaging.md) — endpoints, limits, errors
-- [Releases](docs/operations/releases.md) — CI, release workflow, artifacts
+- [Upgrading](docs/operations/releases.md) — versioning, artifacts, upgrade notes
 - [Troubleshooting](docs/using/troubleshooting.md)
 
-## GitHub Actions releases
+## Contributing and releases
 
-Pull requests and pushes to `main` run typechecking, tests (with Groovy, a Valkey service and the built server; a step
-fails the run if a guarded test was skipped) and a production build. The abuse suite (`test/abuse`) is not part of CI; run it by hand. To publish a release, make
-sure `package.json` contains the intended version and push the matching `vX.Y.Z` tag (for example, `v1.1.2`). The release
-workflow rejects tags that do not match the package version, runs the same checks, smoke-tests the Docker image on its
-internal port (`/ready`), publishes it to Docker Hub, and creates a GitHub Release with generated notes and a runtime
-bundle. Stable versions also update the Docker `latest` tag; prereleases do not.
+Contributor and maintainer guides (architecture, local setup, testing, CI, the release process and repository settings)
+are in [internal-docs](internal-docs/README.md). Releases are published by pushing a `vX.Y.Z` tag; see
+[CI and releases](internal-docs/ci-and-releases.md).
 
-Configure these repository settings before the first release:
+## Release artifacts
 
-- Repository variable `DOCKERHUB_IMAGE`, set to `netgrif/petriflow-mcp` (or the desired Docker Hub image path).
-- Repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` with credentials that can publish to that image.
-- A branch protection rule requiring `CI / Typecheck, test, and build` on `main`.
-- A tag ruleset for `v*` that limits release-tag creation to trusted maintainers.
-
-The attached `.tar.gz` mirrors the application files and production `node_modules` from the image's `/app` directory.
+Each release publishes a Docker image and a runtime bundle. The attached `.tar.gz` mirrors the application files and production `node_modules` from the image's `/app` directory.
 Run it from the extracted bundle directory with `node --enable-source-maps dist/ts/index.js`. It targets Node.js 26 on
 Alpine Linux (musl) and requires `libxml2`; action validation additionally requires Java 21 and Groovy 5.0.5. The Docker
 image is the recommended deployment artifact because it includes the runtime environment.

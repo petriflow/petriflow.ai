@@ -20,6 +20,7 @@ batches
 .vitest
 coverage
 docs
+internal-docs
 test
 vitest.config.mts
 TODOs.md

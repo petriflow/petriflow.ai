@@ -74,8 +74,8 @@ instances left behind.
 
 ## Valkey operations
 
-Valkey is optional and only used for batches. The server uses the official `@valkey/valkey-glide` client, loaded
-dynamically only when Valkey is configured.
+Valkey is optional and only used for batches. The server uses the official Valkey GLIDE client, and only when Valkey is
+configured.
 
 | Topic | Recommendation |
 |---|---|
@@ -133,23 +133,3 @@ Names are the Prometheus spelling (see [Observability](operations/observability.
 
 Scale down slowly: a stabilization window of at least 5 minutes is sensible because starting a replica costs a JVM warm-up
 of several seconds and readiness waits for it.
-
-## Multi-instance test
-
-`test/integration/multi-instance.integration.test.ts` starts two built server processes that share one Valkey (and a third
-one pointed at a closed Valkey port) and checks the shared-batch behaviour. It needs a built server and a Valkey:
-
-```bash
-pnpm build
-podman run -d --rm --name petriflow-valkey -p 6379:6379 docker.io/valkey/valkey:8
-PETRIFLOW_TEST_SERVER_PATH=dist/ts/index.js VALKEY_ADDRESSES=127.0.0.1:6379 \
-  pnpm vitest run test/integration/multi-instance.integration.test.ts
-podman stop petriflow-valkey
-```
-
-It verifies that an MCP `initialize` on one instance and `tools/call` on another both work, one-shot packaging on either
-instance, a batch created on A, extended on B and completed on A, a parallel add of the same process id from A and B
-(exactly one 200 and one 409, five rounds), the per-client quota being global across both instances, unknown and malformed
-batch ids answering 404 everywhere, and a third instance with an unreachable Valkey answering 503 on the batch endpoints
-while `/mcp`, one-shot packaging, `/health` and `/ready` stay 200. A single-instance filesystem flow runs in the same file
-without Valkey.

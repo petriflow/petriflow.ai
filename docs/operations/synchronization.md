@@ -48,43 +48,13 @@ A `LOCAL` server has no such route (`404`; before this release it answered `409`
 
 Retrying is always safe: installed versions are skipped, so a retry only re-attempts what failed or is new.
 
-## The release archive contract
+## What a release must contain
 
-Synchronization downloads an asset named exactly `petriflow-vX.Y.Z.zip` from the `petriflow/petriflow` release. The
-archive root is flat — no top-level directory.
-
-Required files:
-
-| Path | Rule |
-|---|---|
-| `petriflow.schema.xsd` | Non-empty |
-| `overview.md` | Non-empty |
-| `actions-definitions.json` | Non-empty, valid JSON object |
-| `elements/*.xsd` | At least one |
-| `examples/*.xml` | At least one |
-
-Optional file:
-
-| Path | Rule |
-|---|---|
-| `components-definitions.json` | When present: JSON object keyed by component id |
-
-Each component definition requires non-empty `names` and `fieldTypes` string arrays plus non-empty `description` and
-`whenToUse` strings. `params` is optional; each entry needs non-empty `name`, `type`, and `description` strings and a
-boolean `required`. `examples` is an optional array of strings, `deprecated` an optional boolean.
-
-A malformed archive fails the whole version install with a message naming the file and field. Because installed versions
-are immutable, a bad archive is not repaired by a later run — upstream must publish a corrected release.
-
-## Validation and installation
-
-1. The ZIP is extracted in memory; every entry path is checked for traversal (`..`, absolute paths, drive letters,
-   backslashes).
-2. The contract above is validated, including JSON shape.
-3. Files are written to a temporary directory, then renamed into `storage/<version>/`.
-4. `.complete` is written last; only then does the version become readable.
-
-Versions are never partially visible, and an existing complete version is never overwritten.
+Synchronization downloads an asset named exactly `petriflow-vX.Y.Z.zip` from the `petriflow/petriflow` release and checks
+it before installing. An archive that is malformed or incomplete fails that version's install with a message naming the
+file and field, and the version is reported in `failedVersions`. Versions are installed completely or not at all, and an
+installed version is immutable, so a bad archive is not repaired by a later run: upstream must publish a corrected
+release.
 
 ## Upstream status
 

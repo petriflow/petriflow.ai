@@ -155,7 +155,7 @@ The XML guard and the 200-issue cap are in `validation.service` and `xml-guard`;
 `application-package.route.ts` implements `/applications/package*`: per-instance upload concurrency and per-client
 quotas (slots held until the response has been written, bounded by `PACKAGE_RESPONSE_TIMEOUT_MS`), a request deadline on
 reading the multipart body, client-disconnect cancellation, CORS for configured origins, and the status mapping in
-[Application packaging](operations/application-packaging.md). Batches live behind the async
+[Application packaging](../docs/operations/application-packaging.md). Batches live behind the async
 `PackageBatchStore` interface with three implementations (memory, filesystem, Valkey); one shared contract suite
 (`test/services/package-batch-store.contract.ts`) runs against all of them. The factory builds the store on the first
 batch request.
@@ -164,7 +164,7 @@ batch request.
 
 One pino instance (`getLogger()`) serves both listeners (as Fastify's `loggerInstance`), the services and the adapter
 graph. `createLogger` sets the fields every line carries and the redaction list. Events are named (`http.request`,
-`mcp.call`, `groovy.*`, `package.*`, `batch.*`, `shutdown.*`, …); see [Observability](operations/observability.md).
+`mcp.call`, `groovy.*`, `package.*`, `batch.*`, `shutdown.*`, …); see [Observability](../docs/operations/observability.md).
 
 `src/ts/telemetry/telemetry.ts` is loaded with `NODE_OPTIONS=--require` and starts the OpenTelemetry SDK lazily, only when
 `OTEL_*` asks for an exporter; the SDK modules are required inside that branch, so nothing is loaded otherwise. It sets the

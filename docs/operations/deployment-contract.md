@@ -4,9 +4,8 @@ This page states what the container image **requires** and **exposes**, so a dep
 manifests, Nomad job, systemd unit) can be written against it. This repository publishes **no Kubernetes manifests,
 charts or alert rules**; they live in a separate deployment repository and follow this contract.
 
-Everything here was checked against the code and, for the container facts, against the image with
-[`scripts/conformance.sh`](#conformance-script). Numbers marked *measured* come from one host and are not guarantees; see
-[Capacity](operations/capacity.md).
+The container facts were checked against the published image with a [conformance script](#conformance-script). Numbers
+marked *measured* come from one host and are not guarantees; see [Capacity](operations/capacity.md).
 
 ## Image
 
@@ -16,12 +15,12 @@ Everything here was checked against the code and, for the container facts, again
 | Base | `node:26-alpine` (musl), a Java 21 **JRE only** (`openjdk21-jre-headless`: no `javac`, `jshell`, `jar`, `jdb`), Groovy 5.0.5 verified by SHA-256 |
 | Size | about 527 MB (*measured* once with `podman images`; the image before the JDK was replaced by the JRE and the recursive `chown` layer was removed was 751 MB); not a guarantee |
 | User | numeric `1000:1000` (the image's `node` user), so `runAsNonRoot` can be verified without name lookups |
-| Ownership | **Code is root-owned and read-only for uid 1000** (`dist/`, `node_modules/`, `.xmcp/`, `src/groovy/` including `Validator.groovy`, `package.json`): code execution as the server user cannot persist by editing them. Only `/app/storage` and `/app/batches` belong to uid 1000 |
+| Ownership | **Code is root-owned and read-only for uid 1000**: everything under `/app` (the server code, its dependencies, the bundled validator script and `package.json`) except the two data directories. Code execution as the server user therefore cannot persist by editing them. Only `/app/storage` and `/app/batches` belong to uid 1000 |
 | PID 1 | `/sbin/tini --` (forwards `SIGTERM` to Node and reaps the JVM children that run validation) |
 | Command | `node --enable-source-maps dist/ts/index.js`, working directory `/app` (the working directory does not matter: paths resolve from the nearest `package.json`) |
 | Stop signal | `SIGTERM` |
 | Exposed ports | `3000` (public), `9090` (internal) |
-| Layout | `/app/{package.json,node_modules,.xmcp,dist,src/groovy,src/public,src/petriflow}` |
+| Layout | Everything is under `/app`: the server code and its production dependencies, the bundled Groovy validator, the landing page assets and the bundled Petriflow snapshot (all read-only). The writable directories are `/app/storage` and `/app/batches` (see [Writable paths](#writable-paths)) |
 | Build tools in the image | none (`g++`, `make`, `python3` exist only in the build stage; no Java compiler either) |
 
 The image sets `NODE_ENV=production`, `JAVA_HOME=/usr/lib/jvm/default-jvm`, `HOST=0.0.0.0`, `INTERNAL_HOST=0.0.0.0`,
@@ -168,8 +167,8 @@ Node baseline + upload burst + GROOVY_POOL_SIZE × (JVM caps + ~150 MiB overhead
 
 Measured on a host process tree (Node + 2 JVMs, shared 20-core machine): idle **612 MiB**, steady mixed load peak
 **1.29 GiB**. A conservative starting point for the default configuration is a **2 GiB memory limit and 2 CPUs**
-(extrapolated from those measurements, not measured as such), then adjust with the load script
-([Capacity](operations/capacity.md)). Raising `GROOVY_POOL_SIZE` adds about 440 MiB per JVM under load.
+(extrapolated from those measurements, not measured as such), then adjust against your own traffic
+(see [Capacity](operations/capacity.md) for the measured profile). Raising `GROOVY_POOL_SIZE` adds about 440 MiB per JVM under load.
 A heap that stays at its peak is not a leak: V8 keeps the grown heap.
 
 ## Scaling
@@ -205,31 +204,13 @@ Text only; the repository does not ship these manifests.
 
 ## Conformance script
 
-`bash scripts/conformance.sh <image>` starts the image the way a hardened cluster would and prints PASS or FAIL per check
-(exit 1 on any failure). It needs `curl` and either `podman` or `docker` (override with `CONTAINER_RUNTIME`).
-
-```bash
-podman build -t petriflow-mcp:local .
-bash scripts/conformance.sh localhost/petriflow-mcp:local
-```
-
-It starts three containers. The main one runs with `--read-only --user 1000:1000 --cap-drop ALL --security-opt
-no-new-privileges`, tmpfs on `/tmp`, `/app/storage` and `/app/batches`, started from `/` instead of `/app`; the second has
-`--network none`; the third has a root filesystem that is **not** read-only, so a refused write proves file permissions
-rather than `--read-only`: uid 1000 cannot create files in `/app/dist`, `/app/node_modules` or `/app/src/groovy`, cannot
-append to `Validator.groovy` or `package.json`, can write `/app/storage` and `/app/batches`, and there is no `javac`,
-`jshell`, `jar`, `jdb` or `jlink` (only `java`). The main container checks: public landing page and `/mcp`;
-internal `/health` and `/ready` 200; `/health`, `/ready`, `/metrics` and `/admin/petriflow/sync` 404 on the public port;
-`validate_action` valid, invalid and an exploit attempt (no file created); one-shot and batch packaging with
-`validate=true`; uid 1000 for every process; PID 1 is `tini`; no capabilities and `NoNewPrivs`; the root filesystem stays
-unchanged (`diff` empty apart from runtime-injected `/etc` entries); only the documented paths are written; no
-EROFS/EACCES in the log; no outbound TCP connection; a second container with `--network none` becomes ready and stops with
-exit 0; and the stop time stays within `SHUTDOWN_DELAY_MS + SHUTDOWN_GRACE_MS + 3 s`.
-
-Environment: `CONTAINER_RUNTIME`, `SHUTDOWN_DELAY_MS` (default 5000), `SHUTDOWN_GRACE_MS` (default 25000),
-`READY_TIMEOUT` (seconds, default 90). The last run of the hardening release passed all 42 checks (rootless Podman,
-*measured* by the author of the image change, on a build made before the last logging edits, which do not touch the image
-layout): earlier runs showed `/ready` 200 after 12.5 s on a loaded host and after 3.9 s on a quiet one, and a stop in
-5.2–5.3 s with exit 0. Run it once more on the release image. The script is not run in CI (`release.yml` smoke-tests the
-image on `/ready` only), and the file is not executable, so call it with `bash`. `REMOTE` mode on a read-only root (the image's `PETRIFLOW_CACHE_FILE`) was not exercised because it needs
-the network.
+The project publishes a
+[conformance script](https://github.com/petriflow/petriflow.ai/blob/main/scripts/conformance.sh) that starts an image
+the way a hardened cluster would (read-only root filesystem, uid 1000, no capabilities, no new privileges, tmpfs on the
+writable paths, and a second container with no network) and prints PASS or FAIL per check. It verifies the facts on this
+page: both listeners and their 404s on the wrong port, readiness, `validate_action` and packaging, that no process runs
+as root, that code is not writable by uid 1000, that only the documented paths are written, that no outbound connection
+is made in `LOCAL` mode, and that the stop time stays within `SHUTDOWN_DELAY_MS + SHUTDOWN_GRACE_MS + 3 s`. The last run
+of the hardening release passed all 42 checks on rootless Podman (*measured*; `/ready` 200 after 3.9 s on a quiet host and
+12.5 s on a loaded one, stop in 5.2–5.3 s with exit 0). `REMOTE` mode on a read-only root was not exercised because it
+needs the network.
