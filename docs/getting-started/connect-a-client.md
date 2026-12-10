@@ -7,17 +7,20 @@ http://localhost:3000/mcp
 ```
 
 `POST` carries client requests and `GET` opens the server-to-client stream. No separate port, no stdio process, no
-authentication.
+authentication. The path is the only public MCP endpoint: `/health` and `/ready` are not served on this port (see below).
 
 ## Before you connect
 
 ```bash
-curl http://localhost:3000/health
-# {"status":"ok"}
+curl http://localhost:9090/ready
+# {"status":"ready","ready":true,"failing":[],"checks":{"started":true,"groovy":true,"accepting":true}}
 ```
 
-If that fails, fix the server first — see [Installation](getting-started/installation.md). If it succeeds but a client
-cannot connect, the client is usually pointed at the wrong path (it must end in `/mcp`, not `/`).
+Health and readiness are served on the **internal** port (9090), not on the MCP port; the server's operator publishes it
+only to localhost or the orchestrator, so a remote client cannot call it. If it fails, fix the server first — see
+[Installation](getting-started/installation.md). A `503` with `failing: ["groovy"]` just means the validators are still
+warming up. If readiness is fine but a client cannot connect, the client is usually pointed at the wrong path (it must end
+in `/mcp`, not `/`), or at the internal port.
 
 ## Client configuration
 
@@ -85,12 +88,23 @@ Full details are in [Tools](using/tools.md) and [Resources](using/resources.md).
 ## Remote and containerised servers
 
 Replace `localhost:3000` with the reachable host and port. In Docker the image binds `0.0.0.0:3000`, so
-`-p 3000:3000` is enough for local use; behind a proxy, forward `/mcp` unchanged and keep streaming responses
-unbuffered. The server sets no CORS headers, so browser-based clients must be served from the same origin or through a
-proxy that adds them.
+`-p 3000:3000` is enough for local use (publish port 9090 only to `127.0.0.1`, if at all); behind a proxy, forward `/mcp`
+unchanged and keep streaming responses unbuffered.
+
+**CORS.** `/mcp` answers actual responses with `Access-Control-Allow-Origin: *` (sent by the MCP adapter, without
+credentials) but does **not** answer CORS preflights: `OPTIONS /mcp` is a `404` without CORS headers. A browser page that
+sends a JSON `Content-Type` therefore cannot call `/mcp` cross-origin; this is deliberate, the server is meant to be called
+by MCP clients and server-side proxies. A browser integration goes through its own backend or a gateway that terminates
+CORS. The application-packaging endpoints (`/applications/*`) send no CORS headers unless the operator lists the calling
+origin in `CORS_PACKAGING_ORIGINS`, and then they answer their own preflight.
+
+**Busy server.** A validator call can return an error result `validator busy/unavailable, retry later` when the server is
+saturated; retry after a short pause. Application packaging answers `429` or `503` with a `Retry-After` header in the same
+situation. Every response carries an `X-Request-Id` header; quote it when reporting a problem.
 
 ## Security note
 
-There is no authentication. Anyone who can reach `/mcp` can read the bundled language data and call the validators, and
-anyone who can reach `/admin/petriflow/sync` can trigger a synchronization in `REMOTE` mode. Keep the server on
-loopback or behind an authenticated proxy.
+There is no authentication: a public deployment is anonymous by design. Anyone who can reach `/mcp` can read the bundled
+language data and call the validators; the server defends itself with input limits, quotas and deadlines (see
+[SECURITY.md](https://github.com/petriflow/petriflow.ai/blob/main/SECURITY.md)). Do not send secrets in tool inputs. The
+admin endpoint exists only on the internal port in `REMOTE` mode and must never be reachable from untrusted networks.

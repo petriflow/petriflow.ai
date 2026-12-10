@@ -7,23 +7,28 @@ the server that talks to GitHub, and it never runs in `LOCAL` mode.
 
 - **At startup**, before the server starts listening. Failures are logged and do not stop the process; already stored
   versions remain available.
-- **On demand**, through `POST /admin/petriflow/sync`. This is the retry path after a network failure or after upstream
-  publishes a release.
+- **On demand**, through `POST /admin/petriflow/sync` on the **internal listener** (port 9090 by default). This is the retry
+  path after a network failure or after upstream publishes a release.
 
 Runs are serialized: concurrent calls share one in-flight synchronization instead of downloading twice.
 
 ## The admin endpoint
 
+The route exists only when `PETRIFLOW_MODE=REMOTE` and only on the internal listener; the public port and a `LOCAL` server
+answer `404`. It is unauthenticated, so the internal port must never be reachable from untrusted networks.
+
 ```bash
-curl -X POST http://localhost:3000/admin/petriflow/sync
+curl -X POST http://localhost:9090/admin/petriflow/sync
 ```
+
+`REMOTE` mode is meant for a single instance: with replicas, every replica would download the same releases and write its
+own `cache.json` and `storage/` ([Scaling](operations/scaling.md#remote-mode-is-not-for-replicas)).
 
 | Status | Body `status` | Meaning |
 |---|---|---|
 | `200` | `synchronized` | Every discovered version is installed |
 | `503` | `partial` | Some versions failed; the rest installed |
 | `503` | `failed` | The run itself failed, for example GitHub is unreachable |
-| `409` | `disabled` | Server runs in `LOCAL` mode |
 
 A report lists what happened:
 
@@ -38,6 +43,8 @@ A report lists what happened:
   ]
 }
 ```
+
+A `LOCAL` server has no such route (`404`; before this release it answered `409`).
 
 Retrying is always safe: installed versions are skipped, so a retry only re-attempts what failed or is new.
 

@@ -1,10 +1,11 @@
 import {readFileSync} from "node:fs";
 import path from "node:path";
 import {expect, test} from "vitest";
-import {strFromU8, unzipSync} from "fflate";
+import {strFromU8, unzipSync, zipSync} from "fflate";
 import {generateAppManifest} from "../../src/ts/services/app-manifest.service";
 import {
   buildApplicationPackage,
+  getPackageLimits,
   PackageError,
   parseManifestXml,
   parseProcessXml,
@@ -263,7 +264,13 @@ test("builds a large package without freezing the event loop", async () => {
     clearInterval(timer);
   }
 
-  expect(longestGap).toBeLessThan(400);
+  // The event loop may stall for other reasons on a busy machine, so compare with what the one-shot synchronous zip
+  // costs for the same entries: the chunked writer must stay well below it.
+  const entriesForSync = Object.fromEntries(processes.map((p) => [p.name, new Uint8Array(p.content)]));
+  const syncStart = Date.now();
+  zipSync(entriesForSync, {level: 6});
+  const syncCost = Date.now() - syncStart;
+  expect(longestGap).toBeLessThan(Math.max(400, syncCost * 0.6));
 }, 60_000);
 
 test("packs an empty-bodied entry and a file larger than one chunk", async () => {
@@ -276,4 +283,85 @@ test("packs an empty-bodied entry and a file larger than one chunk", async () =>
   const entries = unzipSync(pkg.archive);
   expect(Buffer.from(entries["processes/app/big.xml"]).equals(big)).toBe(true);
   expect(strFromU8(entries["processes/app/small.xml"])).toBe(processXml("app/small"));
+});
+
+test("zips lazily-read process sources chunk by chunk", async () => {
+  const body = Buffer.from(`<document><id>app/lazy</id>${"<a>x</a>".repeat(1000)}</document>`);
+  const half = Math.floor(body.length / 2);
+  const reads: number[] = [];
+  const lazy = {
+    id: "app/lazy",
+    size: body.length,
+    async *chunks() {
+      reads.push(1);
+      yield body.subarray(0, half);
+      yield body.subarray(half);
+    },
+  };
+
+  const pkg = await buildApplicationPackage({
+    metadata: {appId: "app", name: "App", version: "1"},
+    processes: [lazy, processFile("small.xml", "app/small")],
+  });
+
+  expect(reads).toHaveLength(1);
+  expect(Buffer.from(unzipSync(pkg.archive)["processes/app/lazy.xml"]).equals(body)).toBe(true);
+  expect(pkg.processIds).toEqual(["app/lazy", "app/small"]);
+});
+
+test("counts the size of lazily-read sources against the package limit", async () => {
+  const lazy = {id: "app/lazy", size: 1000, async *chunks() { yield Buffer.alloc(1000); }};
+  expect((await packageErrorOfAsync(() => buildApplicationPackage(
+    {metadata: {appId: "app", name: "App", version: "1"}, processes: [lazy]},
+    {maxPackageBytes: 500},
+  ))).statusCode).toBe(413);
+});
+
+test("getPackageLimits reflects the configured defaults", () => {
+  expect(getPackageLimits()).toMatchObject({
+    maxFileBytes: 5 * 1024 * 1024,
+    maxProcesses: 100,
+    maxPackageBytes: 50 * 1024 * 1024,
+    maxFieldBytes: 16 * 1024,
+    maxBatches: 10,
+    maxRetainedBytes: 200 * 1024 * 1024,
+    maxConcurrentUploads: 3,
+    batchIdleTtlMs: 30 * 60 * 1000,
+  });
+});
+
+test("a manifest that declares more processes than the limit is a 413 before anything else looks at the ids", () => {
+  const ids = Array.from({length: 300}, (_, i) => `app/p${i}`);
+  const xml = Buffer.from(manifestXml("app", ids));
+  expect(() => parseManifestXml(xml, 299)).toThrowError(expect.objectContaining({statusCode: 413}));
+  expect(parseManifestXml(xml, 300).processIds).toHaveLength(300);
+  // the default is the configured PACKAGE_MAX_PROCESSES (100)
+  expect(() => parseManifestXml(xml)).toThrowError(expect.objectContaining({statusCode: 413}));
+});
+
+test("the manifest/upload mismatch message names at most 20 ids per list", async () => {
+  const declared = Array.from({length: 90}, (_, i) => `app/d${i}`);
+  const error = await packageErrorOfAsync(() => buildApplicationPackage({
+    manifest: parseManifestXml(Buffer.from(manifestXml("app", declared))),
+    processes: Array.from({length: 40}, (_, i) => processFile(`e${i}.xml`, `app/e${i}`)),
+  }));
+  expect(error.statusCode).toBe(400);
+  expect(error.message.length).toBeLessThan(1_000);
+  expect(error.message).toContain("d0");
+  expect(error.message).toContain("70 more");
+  expect(error.message).toContain("20 more");
+  expect(error.message).not.toContain("d89");
+});
+
+test("rejects a process or manifest start tag with a flood of attributes quickly instead of freezing the parser", () => {
+  const attributes = Array.from({length: 60_000}, (_, i) => `a${i}=""`).join(" ");
+  const started = Date.now();
+
+  const process = packageErrorOf(() => parseProcessXml("flood.xml", Buffer.from(`<document ${attributes}><id>app/x</id></document>`)));
+  const manifest = packageErrorOf(() => parseManifestXml(Buffer.from(`<cases ${attributes}/>`)));
+
+  expect(process.statusCode).toBe(400);
+  expect(process.message).toContain("flood.xml");
+  expect(manifest.statusCode).toBe(400);
+  expect(Date.now() - started).toBeLessThan(1000);
 });

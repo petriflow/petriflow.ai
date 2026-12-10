@@ -1,4 +1,4 @@
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import fs, {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {expect, test, vi} from "vitest";
@@ -143,4 +143,52 @@ test("rejects unsafe version and file paths", () => {
     expect(() => storage.installVersion("1.2.3", {"../outside.txt": "bad"})).toThrow(/Invalid release file path/);
     expect(() => storage.readVersionFile("1.2.3", "../../outside.txt")).toThrow(/Invalid release file path/);
   });
+});
+
+test("installing an identical snapshot again leaves the stored copy untouched, a changed one replaces it", () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-storage-same-"));
+  try {
+    const sourcePath = path.join(directory, "snapshot");
+    mkdirSync(sourcePath);
+    writeFileSync(path.join(sourcePath, "overview.md"), "one");
+    const storage = new StorageService(path.join(directory, "storage"));
+    const installed = path.join(storage.storagePath, "1.2.3", "overview.md");
+
+    expect(storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true})).toBe(true);
+    const inode = statSync(installed).ino;
+    expect(storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true})).toBe(false);
+    expect(statSync(installed).ino).toBe(inode);
+
+    writeFileSync(path.join(sourcePath, "overview.md"), "two");
+    expect(storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true})).toBe(true);
+    expect(storage.readVersionFile("1.2.3", "overview.md")).toBe("two");
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test("losing the install race to another process with the same content is not an error", () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-storage-race-"));
+  try {
+    const sourcePath = path.join(directory, "snapshot");
+    mkdirSync(sourcePath);
+    writeFileSync(path.join(sourcePath, "overview.md"), "same");
+    const storagePath = path.join(directory, "storage");
+    const storage = new StorageService(storagePath);
+    const rival = new StorageService(storagePath);
+
+    // The rival finishes its install between our "is it identical?" check and our rename.
+    const realRename = fs.renameSync;
+    const spy = vi.spyOn(fs, "renameSync").mockImplementationOnce((from, to) => {
+      rival.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true});
+      return realRename(from, to);
+    });
+
+    expect(storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true})).toBe(false);
+    spy.mockRestore();
+    expect(storage.readVersionFile("1.2.3", "overview.md")).toBe("same");
+    expect(readdirSync(storagePath).filter(name => name.startsWith(".tmp-"))).toEqual([]);
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
 });

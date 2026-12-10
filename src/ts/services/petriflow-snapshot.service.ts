@@ -5,6 +5,7 @@ import storage, {StorageService} from "./storage.service";
 import {validateReleasePaths} from "./release-files.service";
 import {getSingleton} from "./singleton-registry.service";
 import {getLogger} from "./logger.service";
+import {paths} from "./paths";
 
 export interface SnapshotManifest {
   version: string;
@@ -13,7 +14,7 @@ export interface SnapshotManifest {
 
 export class PetriflowSnapshotService {
   constructor(
-    private readonly snapshotPath = path.join(__dirname, "petriflow", "snapshot"),
+    private readonly snapshotPath = paths.snapshotDir,
     private readonly fileStorage: StorageService = storage,
   ) {}
 
@@ -34,9 +35,15 @@ export class PetriflowSnapshotService {
     // The checked-in snapshot is the source of truth in LOCAL mode. A copy stored by an older image
     // (for example on a mounted volume) can have the same version number but fewer files.
     const replacing = this.fileStorage.hasVersion(manifest.version);
-    this.fileStorage.installVersionFromDirectory(manifest.version, this.snapshotPath, relativePaths, {replace: true});
-    if (replacing) {
-      getLogger().info({version: manifest.version}, "Petriflow snapshot replaced the stored copy of the same version");
+    const written = this.fileStorage.installVersionFromDirectory(manifest.version, this.snapshotPath, relativePaths, {replace: true});
+    if (!written) {
+      // The stored copy has identical content (a restart, or another instance on a shared volume installed it first).
+      getLogger().debug({event: "snapshot.unchanged", version: manifest.version}, "Petriflow snapshot is already installed");
+    } else {
+      getLogger().info(
+        {event: replacing ? "snapshot.replaced" : "snapshot.installed", version: manifest.version, files: relativePaths.length},
+        replacing ? "Petriflow snapshot replaced the stored copy of the same version" : "Petriflow snapshot installed",
+      );
     }
     return manifest;
   }

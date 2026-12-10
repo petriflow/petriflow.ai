@@ -1,7 +1,16 @@
 import {parseXml} from "libxmljs5";
 import petriflowDataService from "./petriflow-data.service";
+import type {Span} from "@opentelemetry/api";
 import {getLogger} from "./logger.service";
+import {withSpan} from "../telemetry/tracing";
+import {recordValidation} from "../telemetry/metrics";
 import {getSingleton} from "./singleton-registry.service";
+import type {GroovyBudget} from "./groovy-budget";
+import {isAbortError, isValidationUnavailableError} from "./validation-errors";
+import {assertSafeXml, isXmlGuardError, PARSE_XML_OPTIONS} from "./xml-guard";
+
+/** A response with thousands of issues (15k seen for one large document) is useless to a client and costs megabytes. */
+const MAX_ISSUES = 200;
 
 export type ValidationSeverity = "error" | "warning";
 
@@ -34,11 +43,27 @@ export interface ValidationContext {
   xml: string;
   /** Application id when validating a process in an application context. */
   appId?: string;
+  /** Which caller class the work counts against; only used for queueing decisions in the Groovy rule. */
+  source?: ValidationSource;
+  /** Cancels queued work when the caller disconnects. */
+  signal?: AbortSignal;
+  /** Groovy characters this request may still spend, shared across its documents. */
+  budget?: GroovyBudget;
+  /** Filled in by the action-validation rule for the `validation.completed` event. */
+  stats?: {actions: number; functions: number};
 }
+
+export type ValidationSource = "mcp" | "package";
 
 export interface ValidationOptions {
   /** Application id; enables application-scoped process id checks. */
   appId?: string;
+  /** Caller class: interactive MCP call or application packaging. */
+  source?: ValidationSource;
+  /** Aborted when the caller goes away. */
+  signal?: AbortSignal;
+  /** Shared Groovy character budget of the whole request. */
+  budget?: GroovyBudget;
 }
 
 /**
@@ -47,7 +72,8 @@ export interface ValidationOptions {
  * Implement `validate` to inspect the parsed DOM and return zero or more issues.
  * Rules run once the document is well-formed, even when it failed the XSD check, so
  * that one report lists every problem. They must therefore not assume a valid shape;
- * a rule that throws is reported as an issue and the remaining rules still run.
+ * a rule that throws is reported as an issue and the remaining rules still run, except for
+ * `ValidationUnavailableError` and `AbortError`, which propagate to the caller.
  */
 export interface ValidationRule {
   /** Unique rule identifier, used to label produced issues. */
@@ -62,6 +88,21 @@ export interface ValidationRule {
    * service awaits transparently.
    */
   validate(doc: ReturnType<typeof parseXml>, ctx: ValidationContext): ValidationIssue[] | Promise<ValidationIssue[]>;
+}
+
+/** Keeps the first {@link MAX_ISSUES}; a last entry counts the rest. `valid` was decided before, from all issues. */
+function capIssues(result: ValidationResult): ValidationResult {
+  if (result.issues.length <= MAX_ISSUES) return result;
+  const omitted = result.issues.slice(MAX_ISSUES);
+  const hasError = omitted.some(issue => issue.severity === "error");
+  return {
+    valid: result.valid,
+    issues: [...result.issues.slice(0, MAX_ISSUES), {
+      rule: "validation",
+      severity: hasError ? "error" : "warning",
+      message: `${omitted.length} more issues omitted (only the first ${MAX_ISSUES} are returned). Fix these and validate again.`,
+    }],
+  };
 }
 
 export class ValidationService {
@@ -96,28 +137,53 @@ export class ValidationService {
    * @param options optional validation context; `appId` enables application-scoped checks
    * @returns a result whose `valid` is false if any issue (error severity) was found
    */
-  async validate(xml: string, version: string, options: ValidationOptions = {}): Promise<ValidationResult> {
+  validate(xml: string, version: string, options: ValidationOptions = {}): Promise<ValidationResult> {
+    return withSpan("validation.run", {source: options.source ?? "mcp", version}, (span) => this.run(xml, version, options, span));
+  }
+
+  private async run(xml: string, version: string, options: ValidationOptions, span: Span): Promise<ValidationResult> {
+    const started = process.hrtime.bigint();
+    const stats = {actions: 0, functions: 0};
+    const completed = (result: ValidationResult): ValidationResult => {
+      const count = (severity: ValidationSeverity) => result.issues.filter(i => i.severity === severity).length;
+      const durationMs = Math.round(Number(process.hrtime.bigint() - started) / 1e4) / 100;
+      recordValidation(options.source ?? "mcp", durationMs);
+      span.setAttributes({valid: result.valid, errors: count("error"), warnings: count("warning"), ...stats});
+      getLogger().info({
+        event: "validation.completed",
+        source: options.source ?? "mcp",
+        version,
+        valid: result.valid,
+        errors: count("error"),
+        warnings: count("warning"),
+        ...stats,
+        duration_ms: durationMs,
+      }, "Validation completed");
+      return capIssues(result);
+    };
     const issues: ValidationIssue[] = [];
 
     // --- 1. Well-formedness ---
     let doc: ReturnType<typeof parseXml>;
     try {
-      doc = parseXml(xml);
+      // libxml2 parses synchronously and is quadratic in the attributes of one tag: refuse such input before it runs.
+      assertSafeXml(xml);
+      doc = parseXml(xml, PARSE_XML_OPTIONS);
     } catch (err) {
       const e = err as {message?: string; line?: number; column?: number};
       issues.push({
         rule: "xml",
         severity: "error",
-        message: `XML is not well-formed: ${e.message ?? "unknown parse error"}`,
+        message: isXmlGuardError(err) ? `XML was rejected: ${e.message}` : `XML is not well-formed: ${e.message ?? "unknown parse error"}`,
         line: e.line ?? undefined,
         column: e.column ?? undefined
       });
-      return {valid: false, issues};
+      return completed({valid: false, issues});
     }
 
     // --- 2. XSD schema validation ---
     const xsd = petriflowDataService.getSchemaXsd(version);
-    const schemaDoc = parseXml(xsd);
+    const schemaDoc = parseXml(xsd, PARSE_XML_OPTIONS);
     doc.validate(schemaDoc);
 
     for (const e of doc.validationErrors) {
@@ -131,12 +197,16 @@ export class ValidationService {
     }
 
     // --- 3. Semantic rules ---
-    const ctx: ValidationContext = {version, xml, appId: options.appId};
+    const ctx: ValidationContext = {
+      version, xml, appId: options.appId, source: options.source, signal: options.signal, budget: options.budget, stats,
+    };
     for (const rule of this._rules.values()) {
       let ruleIssues: ValidationIssue[];
       try {
         ruleIssues = await rule.validate(doc, ctx);
       } catch (err) {
+        // The validator being busy or the caller leaving says nothing about the document: never report it as invalid.
+        if (isValidationUnavailableError(err) || isAbortError(err)) throw err;
         ruleIssues = [{
           rule: rule.name,
           severity: "error",
@@ -148,8 +218,7 @@ export class ValidationService {
 
     const valid = !issues.some(i => i.severity === "error");
 
-    getLogger().info(`Validation of version ${version}: ${valid ? "valid" : "invalid"} (${issues.length} issue(s))`);
-    return {valid, issues};
+    return completed({valid, issues});
   }
 
   private describeXsdError(e: {message?: string; code?: number; line?: number; column?: number}): string {

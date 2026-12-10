@@ -115,18 +115,42 @@ and may return a promise; the service awaits every rule.
 ## Application packaging endpoints
 
 `src/ts/routes/application-package.route.ts` registers the HTTP packaging API. It parses multipart uploads with
-`@fastify/multipart`, delegates XML parsing and ZIP creation to `app-packaging.service.ts`, and keeps open batches in
-`package-batch.service.ts`. Batches are process-local, so the API assumes a single server instance and no persistence
-across restarts.
+`@fastify/multipart`, delegates XML parsing and ZIP creation to `app-packaging.service.ts`, and keeps open batches in a
+`PackageBatchStore` (`package-batch.service.ts` defines the async interface and the memory store;
+`package-batch-filesystem.service.ts` and `package-batch-valkey.service.ts` implement the others;
+`package-batch-factory.ts` picks one from `PACKAGE_BATCH_STORE`). Limits come from `getPackageLimits()` (the
+`PACKAGE_*` environment variables) and can be overridden through the route options in tests.
 
 `POST /applications/package` is one-shot. The batch routes start with manifest data, accept process XMLs one or more at
 a time, and finish with a ZIP. Both the one-shot endpoint and a batch can set `validate=true`; each uploaded process is
 then checked by `ValidationService` against the active latest Petriflow version and rejected with `422` when invalid.
 Packaging always uses application context: process ids must be `<appId>/<processId>` and are written under
-`processes/<appId>/`. `process-identifier.ts` holds the shared parser. Limits live in `PACKAGE_LIMITS` and in the route
-options used by tests.
+`processes/<appId>/`. `process-identifier.ts` holds the shared parser.
+
+Rules for changes here:
+
+- A validator that cannot answer is a `503` (`PackageError`), never an "invalid" verdict; classify with
+  `isValidationUnavailableError()`, not `instanceof` (two module graphs).
+- A batch id is a bearer capability: validate it with `isValidBatchId` (strict lowercase UUID) before it touches a path or
+  a key, and never log it, not even inside an error: store code logs `{code, syscall}` or a sanitised class name, never an
+  `err` object, and goes through `FailureLog` so an outage writes one line, not one per request.
+- Every rejection goes through `sendError`, which logs `package.rejected` with a closed `reason` and counts the metric.
+- Untrusted XML is parsed with `parseXmlSafely` (the XML guard), never with a bare `parseXml`; map `isXmlGuardError` to a
+  4xx with the guard's message (it never echoes the input).
+- Work that holds a packaging slot is released when the response has finished, not when the handler returns (`limited()`).
+- Per-client keys come from `clientKeyOf(request.ip)`.
+- A new store implements the whole `PackageBatchStore` interface and must pass the contract suite in
+  `test/services/package-batch-store.contract.ts`.
 
 See [Application packaging](operations/application-packaging.md) for the endpoint contract and limits.
+
+## Add an environment variable
+
+Add it to the schema in `src/ts/services/config.service.ts` (units: `*_BYTES` bytes, `*_MS` milliseconds, plain integers;
+`*_MS` variables use `ms(min)`, which also caps them at 2147483647; decide what `0` means), to
+`test/services/config.service.test.ts`, and to the tables in [Configuration](getting-started/configuration.md). Read it
+through `getConfig()`; never from `process.env` directly. A setting that is legal but risky on a public server can add a
+startup warning in `config-warnings.ts`.
 
 ## Updating documentation
 
@@ -137,5 +161,11 @@ A new tool, resource, or rule is user-visible. Update the matching page under `d
 
 - One exported default per file, named after the file.
 - Descriptions are user-facing text: say what the thing does, not how it is implemented.
-- Never log with `console`; use `getLogger()`.
+- Never log with `console`; use `getLogger()` and give every structured line an `event` name (see
+  [Observability](operations/observability.md#events)). Never log request bodies, XML, action code, file names, query
+  strings or batch ids. A line that an attacker can trigger per request is rate limited (`allowLog`) or logged on state
+  change only (`FailureLog`).
+- A new entry point imports `./telemetry/telemetry` first and `./startup-guard` second.
+- Services never import `xmcp` (a dev dependency); share state between the main process and the adapter through
+  `getSingleton`.
 - Keep services free of Fastify types so they stay testable without a server.

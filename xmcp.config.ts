@@ -26,7 +26,16 @@ const config: XmcpConfig = {
 
       return {
         ...config,
-        externals: [...externals, {libxmljs5: "commonjs libxmljs5"}]
+        externals: [
+          ...externals,
+          {libxmljs5: "commonjs libxmljs5"},
+          // One copy of pino/semver in the process: the xmcp adapter graph must not bundle its own.
+          // zod stays bundled because xmcp relies on its own copy.
+          ({request}: {request?: string}, callback: (error?: Error, result?: string) => void) =>
+            request && ["pino", "semver"].includes(request.split("/")[0])
+              ? callback(undefined, `commonjs ${request}`)
+              : callback(),
+        ]
       };
     }
   };

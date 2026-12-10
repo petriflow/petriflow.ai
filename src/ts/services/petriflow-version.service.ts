@@ -16,7 +16,7 @@ export class PetriflowVersionService {
   }
 
   useLocal(manifest: SnapshotManifest): void {
-    getLogger().info("Using local version " + manifest.version);
+    getLogger().info({event: "version.local", version: manifest.version}, "Using local version");
     this.localVersion = {
       version: manifest.version,
       releaseDate: manifest.releaseDate,

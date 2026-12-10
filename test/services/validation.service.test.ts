@@ -5,7 +5,9 @@ const {getSchemaXsd} = vi.hoisted(() => ({getSchemaXsd: vi.fn()}));
 
 vi.mock("../../src/ts/services/petriflow-data.service", () => ({default: {getSchemaXsd}}));
 
-import {ValidationService} from "../../src/ts/services/validation.service";
+import {ValidationService, type ValidationContext} from "../../src/ts/services/validation.service";
+import {GroovyBudget} from "../../src/ts/services/groovy-budget";
+import {abortError, ValidationUnavailableError} from "../../src/ts/services/validation-errors";
 
 const schema = `
   <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
@@ -106,6 +108,20 @@ test("passes the application context to semantic rules", async () => {
   expect(seen).toEqual(["app"]);
 });
 
+test("passes source, abort signal and Groovy budget through to semantic rules", async () => {
+  const service = new ValidationService();
+  let seen: ValidationContext | undefined;
+  service.registerRule({name: "spy", description: "spy", validate: (_doc, context) => { seen = context; return []; }});
+  const signal = new AbortController().signal;
+  const budget = new GroovyBudget(100);
+
+  await service.validate("<document/>", "1.2.3", {source: "package", signal, budget});
+
+  expect(seen).toMatchObject({source: "package", signal, budget});
+  await service.validate("<document/>", "1.2.3");
+  expect(seen?.source).toBeUndefined();
+});
+
 test("shares registered rules across default validation service module reloads", async () => {
   const firstModule = await import("../../src/ts/services/validation.service");
   const first = firstModule.default;
@@ -117,4 +133,76 @@ test("shares registered rules across default validation service module reloads",
 
   expect(reloadedModule.default).toBe(first);
   expect(reloadedModule.default.rules().map(({name}) => name)).toContain(ruleName);
+});
+
+test("rethrows infrastructure failures and aborts from a rule instead of reporting them as an invalid process", async () => {
+  for (const failure of [new ValidationUnavailableError("busy"), abortError()]) {
+    const service = new ValidationService();
+    service.registerRule({name: "boom", description: "throws", validate: () => { throw failure; }});
+    service.registerRule({name: "after", description: "must not matter", validate: () => []});
+    await expect(service.validate("<document/>", "1.2.3")).rejects.toBe(failure);
+  }
+});
+
+test("rethrows from an async rule too, while other rule exceptions stay error issues", async () => {
+  const service = new ValidationService();
+  service.registerRule({name: "async-busy", description: "d", validate: async () => { throw new ValidationUnavailableError("busy"); }});
+  await expect(service.validate("<document/>", "1.2.3")).rejects.toBeInstanceOf(ValidationUnavailableError);
+
+  const plain = new ValidationService();
+  plain.registerRule({name: "plain", description: "d", validate: () => { throw new Error("oops"); }});
+  const result = await plain.validate("<document/>", "1.2.3");
+  expect(result.valid).toBe(false);
+  expect(result.issues.at(-1)).toMatchObject({rule: "plain", message: expect.stringContaining("oops")});
+});
+
+test("rethrows an unavailable-validator error from another module copy as well", async () => {
+  class OtherCopy extends Error { override name = "ValidationUnavailableError"; }
+  const service = new ValidationService();
+  service.registerRule({name: "other", description: "d", validate: () => { throw new OtherCopy("busy"); }});
+  await expect(service.validate("<document/>", "1.2.3")).rejects.toBeInstanceOf(OtherCopy);
+});
+
+test("C1: a start tag with thousands of attributes is a normal xml issue answered in milliseconds, not a 30 s parse", async () => {
+  const service = new ValidationService();
+  const rule = vi.fn(() => []);
+  service.registerRule({name: "never", description: "d", validate: rule});
+  const xml = `<document ${Array.from({length: 100_000}, (_, i) => `a${i}=''`).join(" ")}/>`;
+
+  const started = Date.now();
+  const result = await service.validate(xml, "1.2.3");
+
+  expect(Date.now() - started).toBeLessThan(1000);
+  expect(result.valid).toBe(false);
+  expect(result.issues).toEqual([expect.objectContaining({rule: "xml", severity: "error", message: expect.stringContaining("256")})]);
+  expect(getSchemaXsd).not.toHaveBeenCalled();
+  expect(rule).not.toHaveBeenCalled();
+});
+
+test("a DOCTYPE is refused as an xml issue; entities are never expanded", async () => {
+  const service = new ValidationService();
+  const result = await service.validate(`<!DOCTYPE document [<!ENTITY x SYSTEM "file:///etc/passwd">]><document><value>&x;</value></document>`, "1.2.3");
+  expect(result.valid).toBe(false);
+  expect(result.issues).toEqual([expect.objectContaining({rule: "xml", severity: "error", message: expect.stringContaining("DOCTYPE")})]);
+});
+
+test("M4: at most 200 issues are returned, with a final entry counting the rest; the result stays invalid", async () => {
+  const service = new ValidationService();
+  service.registerRule({
+    name: "noisy", description: "d",
+    validate: () => Array.from({length: 500}, (_, i) => ({rule: "noisy", severity: i < 450 ? "warning" as const : "error" as const, message: `issue ${i}`})),
+  });
+  const result = await service.validate("<document/>", "1.2.3");
+
+  expect(result.valid).toBe(false); // errors exist, though all of them are past the cap
+  expect(result.issues).toHaveLength(201);
+  expect(result.issues[199]).toMatchObject({message: "issue 199"});
+  expect(result.issues[200]).toMatchObject({severity: "error", message: expect.stringContaining("300 more issues omitted")});
+});
+
+test("M4: a valid result with only a few warnings is untouched", async () => {
+  const service = new ValidationService();
+  service.registerRule({name: "warn", description: "d", validate: () => [{rule: "warn", severity: "warning", message: "w"}]});
+  const result = await service.validate("<document/>", "1.2.3");
+  expect(result).toEqual({valid: true, issues: [{rule: "warn", severity: "warning", message: "w"}]});
 });

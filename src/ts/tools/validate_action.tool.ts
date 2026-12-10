@@ -1,11 +1,14 @@
 import {z} from "zod";
 import {InferSchema} from "xmcp";
-import {getLogger} from "../services/logger.service";
+import {currentSignal, noteOutcome} from "../services/request-scope.service";
 import actionValidationService from "../services/action-validation.service";
 import {withToolFeatureFlag} from "../services/feature-flags.service";
+import {getConfig} from "../services/config.service";
+import {isValidationUnavailableError, unavailableOutcome, unavailableToolResult} from "../services/validation-errors";
 
 export const schema = {
-  definition: z.string().describe("The Petriflow action definition (Groovy code) to validate"),
+  definition: z.string().max(getConfig().groovy.maxActionChars)
+    .describe("The Petriflow action definition (Groovy code) to validate"),
 };
 
 export const outputSchema = {
@@ -32,8 +35,16 @@ export const metadata = withToolFeatureFlag({
 });
 
 export default async function validateAction({definition}: InferSchema<typeof schema>) {
-  const result = await actionValidationService.validate(definition);
+  let result;
+  try {
+    result = await actionValidationService.validate(definition, {source: "mcp", signal: currentSignal()});
+  } catch (err) {
+    if (isValidationUnavailableError(err)) {
+      noteOutcome(unavailableOutcome(err));
+      return unavailableToolResult();
+    }
+    throw err;
+  }
 
-  getLogger().info(`Action validation result: ${result.valid ? "valid" : "invalid"} (${result.issues.length} issue(s))`);
   return {structuredContent: result};
 }

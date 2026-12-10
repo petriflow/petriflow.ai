@@ -1,0 +1,37 @@
+name: Set up Groovy
+description: >-
+  Installs JDK 21 (Temurin) and the Groovy version the Dockerfile pins, after checking the download against the
+  SHA-256 the Dockerfile pins, so tests run against the same Groovy as the image. Run after checkout.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK 21
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Install Groovy
+      shell: bash
+      run: |
+        set -euo pipefail
+        # One source of truth: the Dockerfile's GROOVY_VERSION and GROOVY_SHA256 build arguments.
+        GROOVY_VERSION="$(sed -n 's/^ARG GROOVY_VERSION=//p' "$GITHUB_WORKSPACE/Dockerfile")"
+        GROOVY_SHA256="$(sed -n 's/^ARG GROOVY_SHA256=//p' "$GITHUB_WORKSPACE/Dockerfile")"
+        if [[ -z "$GROOVY_VERSION" || -z "$GROOVY_SHA256" ]]; then
+          echo "GROOVY_VERSION / GROOVY_SHA256 not found in the Dockerfile" >&2
+          exit 1
+        fi
+
+        ARCHIVE="${RUNNER_TEMP}/groovy.zip"
+        curl --fail --silent --show-error --location \
+          --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 15 \
+          "https://repo1.maven.org/maven2/org/apache/groovy/groovy-binary/${GROOVY_VERSION}/groovy-binary-${GROOVY_VERSION}.zip" \
+          --output "$ARCHIVE"
+        echo "${GROOVY_SHA256}  ${ARCHIVE}" | sha256sum -c -
+        unzip -q "$ARCHIVE" -d "${RUNNER_TEMP}"
+        rm "$ARCHIVE"
+
+        echo "${RUNNER_TEMP}/groovy-${GROOVY_VERSION}/bin" >> "$GITHUB_PATH"
+        "${RUNNER_TEMP}/groovy-${GROOVY_VERSION}/bin/groovy" --version

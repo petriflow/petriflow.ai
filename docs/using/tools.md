@@ -90,6 +90,21 @@ pipeline and rule list. Pass `appId` to validate the process in an application c
 `<appId>/<processId>`. `validate_action` compiles Groovy against the Petriflow DSL and needs Java 21 and Groovy on the
 host; in the Docker image both are present.
 
+**Input caps.** `validate_action`'s `definition` is limited to 65536 characters (`GROOVY_MAX_ACTION_CHARS`) and
+`validate_process`'s `xml` to 1 MiB (1 048 576 characters). A longer input is refused by the MCP input validation before
+the tool runs, with an input-validation error rather than a validation result.
+
+**Bounded answers.** `validate_process` returns at most 200 issues (then one `N more issues omitted` entry) and refuses, as
+an `xml` issue rather than a tool error, a document with a `DOCTYPE`, a start tag with more than 256 attributes, UTF-16/32
+encoding or a non-UTF-8-compatible `encoding=` declaration (see [XML guard](using/validation.md#xml-guard)). Groovy nested
+more than 128 levels deep, or containing calls named `macro`, `buildFromCode`, `buildFromString`, `buildFromSpec`, `GQ` or
+`GQL`, is reported as a compile issue, never executed.
+
+**Validator busy.** When the Groovy validator cannot answer (queue full, a compile timed out, no daemon available) the call
+returns an MCP error result (`isError: true`) with the text `validator busy/unavailable, retry later`, not a
+`valid: false` verdict. Retry after a short pause. Limits inside a process (too many actions, an action that is too long)
+are different: they come back as `action-validation` error issues, see [Validation](using/validation.md#limits).
+
 ## Application packaging
 
 | Tool | Inputs | Returns |

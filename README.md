@@ -7,37 +7,63 @@ See the [project documentation](docs/README.md) for user, server administration,
 
 ## Getting Started
 
-Requires Node.js 26 and pnpm 12.16.1.
+Requires Node.js 26 and pnpm 12.16.1. Action validation needs Java 21 and Groovy 5.0.5 on `PATH` (the Docker image has
+both).
 
 ```bash
 pnpm install
 pnpm dev        # build then run
 ```
 
-This starts the MCP server on `http://localhost:3000` (the `/mcp` endpoint). Override the port with `PORT` or the bind
-address with `HOST`; the default host is loopback (`127.0.0.1`). The server uses the bundled Petriflow snapshot by
-default (`LOCAL`) and makes no GitHub requests; set `PETRIFLOW_MODE=REMOTE` to synchronize releases instead. The Docker
-image sets `HOST=0.0.0.0` for container port publishing.
+The server runs two listeners:
+
+| Port | Default bind | Serves |
+|---|---|---|
+| **3000** (`PORT`) public | `127.0.0.1` (`HOST`) | `/mcp`, `/applications/package*`, the landing page |
+| **9090** (`INTERNAL_PORT`) internal | same as `HOST` (`INTERNAL_HOST`) | `/health` (liveness), `/ready` (readiness), `/metrics` (when enabled), `/admin/*` (`REMOTE` mode only) |
+
+MCP clients connect to `http://localhost:3000/mcp`. **Never expose the internal port publicly.** The server uses the
+bundled Petriflow snapshot by default (`LOCAL`) and makes no GitHub requests; set `PETRIFLOW_MODE=REMOTE` to synchronize
+releases instead. All settings are environment variables: see [Configuration](docs/getting-started/configuration.md).
+
+With Docker (the image sets `HOST=0.0.0.0` and `INTERNAL_HOST=0.0.0.0`; publish the internal port to localhost only):
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 -p 127.0.0.1:9090:9090 \
+  -v petriflow-storage:/app/storage netgrif/petriflow-mcp:1.1.2
+curl http://127.0.0.1:9090/ready
+```
 
 ## Commands
 
 - `pnpm dev` — build then run the server
-- `pnpm build` — `xmcp build && node build.mjs` (regenerates `.xmcp/`, bundles to `dist/server.cjs`, copies
-  `src/public` → `dist/public`, `src/groovy` → `dist/groovy`, and `src/petriflow/snapshot` → `dist/petriflow/snapshot`)
+- `pnpm build` — `xmcp build && tsc -p tsconfig.build.json` (regenerates `.xmcp/`, then compiles `src/ts` to `dist/ts`;
+  nothing is bundled and no assets are copied — `src/public`, `src/groovy` and `src/petriflow/snapshot` are used in place)
 - `pnpm typecheck` — type-check source and test files
-- `pnpm test` — run Vitest once (no watch mode)
-- `pnpm start` — run the already-built server
+- `pnpm test` — run Vitest once (no watch mode; the `unit` project in parallel, the `heavy` server and JVM files one at a
+  time); `PETRIFLOW_TEST_SERVER_PATH=dist/ts/index.js` and `VALKEY_ADDRESSES` enable the end-to-end and Valkey tests (see
+  [Testing](docs/development/testing.md))
+- `pnpm start` — run the already-built server (`node --enable-source-maps dist/ts/index.js`)
 
 ## Project Structure
 
-- `src/ts/index.ts` — Fastify entrypoint (registers `@xmcp/adapter`, static files, validation rules)
+- `src/ts/index.ts` — entry point: both listeners, startup and shutdown wiring
+- `src/ts/startup-guard.ts` — validates the configuration and the storage directory before anything else loads (one
+  readable message, exit 1)
+- `src/ts/http/` — public and internal Fastify apps, readiness, shutdown, request ids, security headers, error handler,
+  access log, quiet `listen`
+- `src/ts/routes/` — application-packaging routes and the admin sync route
 - `src/ts/tools/` — MCP tool definitions, auto-discovered from `*.tool.ts`
-- `src/ts/services/` — shared services for cache, storage, release synchronization, Petriflow data, and validation
-- `src/ts/services/rules/` — semantic validation rules
 - `src/ts/resources/` — MCP resources and resource templates
-- `test/` — Vitest service and route tests
+- `src/ts/services/` — configuration, paths, cache, storage, release synchronization, Petriflow data, validation, the
+  Groovy daemon pool, packaging, batch stores (memory, filesystem, Valkey), logging
+- `src/ts/services/rules/` — semantic validation rules
+- `src/ts/telemetry/` — OpenTelemetry preload, metrics, spans, the Prometheus route
+- `src/middleware.ts` — xmcp MCP middleware (compiled into the adapter)
 - `src/groovy/` — Groovy action-validation daemon (see `src/groovy/README.md`)
-- `src/public/assets/` — logo/favicon
+- `src/public/` — landing page and assets
+- `scripts/` — container conformance, load and capacity scripts, CI helpers
+- `test/` — Vitest suites: `services`, `routes`, `http`, `logging`, `telemetry`, `integration`, `abuse`
 
 ### Tools
 
@@ -63,53 +89,47 @@ Current tools:
 | `validate_action`  | Validate a Petriflow action (Groovy code) by compiling it against the Petriflow DSL |
 | `generate_app_manifest` | Generate a `manifest.xml` for an application bundle deployed to cloud NAE      |
 
-Tools with an `outputSchema` return `{ structuredContent: { ... } }`; the rest return plain text.
+Tools with an `outputSchema` return `{ structuredContent: { ... } }`; the rest return plain text. When the Groovy validator
+is busy or unavailable, the validator tools return an error result `validator busy/unavailable, retry later`.
 
 ### Resources and release synchronization
 
 Resources mirror the version, schema, overview, element, action, component, and example data exposed by the tools.
-Versioned
-resource templates use URIs such as `petriflow://versions/{version}/schema` and complete versions from the active
-catalog, including `latest`.
+Versioned resource templates use URIs such as `petriflow://versions/{version}/schema` and complete versions from the
+active catalog, including `latest`.
 
 In `LOCAL` mode (the default), the server installs the single checked-in snapshot from `src/petriflow/snapshot/` and
-makes no GitHub requests. The snapshot includes `manifest.json` and the same schema, overview, actions, components,
-elements, and examples files as a release archive. In `REMOTE` mode, startup checks releases from
-`petriflow/petriflow` and installs missing assets named `petriflow-vX.Y.Z.zip`; `POST /admin/petriflow/sync` is
-available in REMOTE mode and returns HTTP 409 in LOCAL mode. Releases installed by `REMOTE` synchronization are immutable and are
-not deleted or overwritten; in `LOCAL` mode the checked-in snapshot replaces a stored copy of the same version at
-startup.
-
-REMOTE is opt-in while `petriflow/petriflow` releases do not publish ZIP assets yet: until they do, a REMOTE server
-finds versions but cannot install their data. A release archive may also include `components-definitions.json`; it is
-optional and validated when present. For a version that omits it, `list_components` returns an empty list and
-`get_component` reports that components are not available.
+makes no GitHub requests. In `REMOTE` mode, startup checks releases from `petriflow/petriflow` and installs missing
+assets named `petriflow-vX.Y.Z.zip`; `POST /admin/petriflow/sync` exists only in `REMOTE` mode and only on the internal
+port (in `LOCAL` mode there is no such route). Releases installed by `REMOTE` synchronization are immutable; in `LOCAL`
+mode the checked-in snapshot replaces a stored copy of the same version at startup. `REMOTE` is opt-in while
+`petriflow/petriflow` releases do not publish ZIP assets yet, and it is meant for a single instance. See
+[Synchronization](docs/operations/synchronization.md).
 
 ## Validation
 
 `validate_process` runs a pipeline in `src/ts/services/validation.service.ts`:
 
-1. XML well-formedness
+1. XML guard and well-formedness (more than 256 attributes on an element, a `DOCTYPE`, UTF-16/32 are refused)
 2. XSD schema validation (via the native `libxmljs5` module)
 3. registered semantic rules
 
+At most 200 issues are returned.
+
 Semantic rules live in `src/ts/services/rules/*.rule.ts` and are registered in `src/ts/services/rules/index.ts`. Each
-rule exports `{ name, description, validate(doc, ctx) }` and returns `ValidationIssue[]` (or a `Promise` of one) —
-`rule`, `severity`, `message`, optional `path`/`line`/`column`.
+rule exports `{ name, description, validate(doc, ctx) }` and returns `ValidationIssue[]` (or a `Promise` of one).
 
 The `action-validation` rule compiles every `<action>` and every `<function>` in the process against the Petriflow DSL
-(via the Groovy daemon), checks that `f.*`/`t.*` references resolve to declared fields/transitions, and warns about
-unused functions.
-
-`validate_action` compiles a single action's Groovy code against the Petriflow DSL in a persistent Groovy daemon. See
-`src/groovy/README.md` for details.
-
-Action code is only compiled, never run, and the validator rejects every annotation in it (`@ASTTest`, `@Grab`, …)
-because annotations can run code inside the compiler. A request that the Groovy daemon does not answer within 30
-seconds restarts the daemon.
+(via a pool of Groovy daemons), checks that `f.*`/`t.*` references resolve, and warns about unused functions.
+`validate_action` compiles a single action. Action code is only compiled, never run, and the validator rejects every
+annotation in it (`@ASTTest`, `@Grab`, …) because annotations can run code inside the compiler, plus calls named `macro`,
+`buildFromCode`, `buildFromString`, `buildFromSpec`, `GQ` and `GQL`; code nested more than 128 levels is refused. Input
+sizes, queue length and compile time are limited (`GROOVY_*` variables); see [Validation](docs/using/validation.md) and
+`src/groovy/README.md`.
 
 > `libxmljs5` is a native addon and must be compiled on install and present at runtime (see `Dockerfile`). The
-> `action-validation` rule additionally requires a JVM + Groovy at runtime.
+> `action-validation` rule additionally requires Java and Groovy at runtime; a server without a working `groovy` starts
+> but never becomes ready.
 
 ### Configuring validation rules and tools
 
@@ -121,23 +141,51 @@ PETRIFLOW_DISABLED_RULES=action-validation
 PETRIFLOW_DISABLED_TOOLS=get_overview,validate_action
 ```
 
-Rule names match their rule `name`; tool names match XMCP `metadata.name`. Empty or unset variables enable everything.
-Unknown names produce startup warnings and are ignored. Restart the server after changing either variable. XML
-well-formedness and XSD validation remain enabled regardless of the semantic-rule flags.
+Rule names match their rule `name`; tool names match XMCP `metadata.name`. Unknown names produce startup warnings and are
+ignored. XML well-formedness and XSD validation remain enabled regardless of the semantic-rule flags.
 
-## Building for Production
+## Application packaging
 
-```bash
-pnpm build
-```
+`POST /applications/package` builds a cloud NAE application ZIP from `multipart/form-data`; the batch endpoints under
+`/applications/package/batches` do it incrementally (create, add processes, complete, cancel). `validate=true` validates
+every process first (invalid → `422`, validator unavailable → `503`). The endpoints are anonymous by design and bounded by
+size limits, per-client quotas, request and response deadlines and a concurrency cap (slots are held until the response has
+been written); batches live in the filesystem store by default and in Valkey when `VALKEY_ADDRESSES` is set, so they are not
+"in memory only". Responses use `400`, `404`, `408`, `409`, `413`, `422`, `429` and `503` (with `Retry-After`). Packaging CORS
+is off unless `CORS_PACKAGING_ORIGINS` lists origins; `/mcp` itself answers `Access-Control-Allow-Origin: *` on actual
+responses but does not answer `OPTIONS` preflights (browser pages cannot call it cross-origin; see SECURITY.md). Full contract:
+[Application packaging](docs/operations/application-packaging.md).
+
+## Security and public deployment
+
+The server has **no authentication** and compiles user-supplied Groovy. It is designed to be run anonymously on the
+internet behind an ingress that provides TLS and rate limiting: the Groovy annotation and call guard, an XML guard, JVM
+caps, a daemon pool with budgets, packaging limits and quotas, two separate listeners, security headers, privacy-preserving
+logs and traces and a root-owned, JRE-only image are built in.
+What the deployer must still do — keep the internal port private, deny egress, run read-only as uid 1000, set resource
+limits — is in [SECURITY.md](SECURITY.md) and the [deployment contract](docs/operations/deployment-contract.md). Report
+vulnerabilities privately as described in SECURITY.md.
+
+## Documentation
+
+- [Configuration](docs/getting-started/configuration.md) — every environment variable
+- [Deployment](docs/operations/deployment.md) and the [deployment contract](docs/operations/deployment-contract.md) —
+  ports, probes, shutdown, writable paths, sizing, conformance script
+- [Scaling](docs/operations/scaling.md) — replicas, batch stores, Valkey
+- [Observability](docs/operations/observability.md) — logs, metrics, traces, alerts
+- [Capacity](docs/operations/capacity.md) — measurements, load scripts, abuse suite
+- [Application packaging](docs/operations/application-packaging.md) — endpoints, limits, errors
+- [Releases](docs/operations/releases.md) — CI, release workflow, artifacts
+- [Troubleshooting](docs/using/troubleshooting.md)
 
 ## GitHub Actions releases
 
-Pull requests and pushes to `main` run typechecking, tests, and a production build. To publish a release, make sure
-`package.json` contains the intended version and push the matching `vX.Y.Z` tag (for example, `v1.1.2`). The release
-workflow rejects tags that do not match the package version, smoke-tests the Docker image, publishes it to Docker Hub,
-and creates a GitHub Release with generated notes and a runtime bundle. Stable versions also update the Docker `latest`
-tag; prereleases do not.
+Pull requests and pushes to `main` run typechecking, tests (with Groovy, a Valkey service and the built server; a step
+fails the run if a guarded test was skipped) and a production build. The abuse suite (`test/abuse`) is not part of CI; run it by hand. To publish a release, make
+sure `package.json` contains the intended version and push the matching `vX.Y.Z` tag (for example, `v1.1.2`). The release
+workflow rejects tags that do not match the package version, runs the same checks, smoke-tests the Docker image on its
+internal port (`/ready`), publishes it to Docker Hub, and creates a GitHub Release with generated notes and a runtime
+bundle. Stable versions also update the Docker `latest` tag; prereleases do not.
 
 Configure these repository settings before the first release:
 
@@ -147,48 +195,9 @@ Configure these repository settings before the first release:
 - A tag ruleset for `v*` that limits release-tag creation to trusted maintainers.
 
 The attached `.tar.gz` mirrors the application files and production `node_modules` from the image's `/app` directory.
-Run it from the extracted bundle directory with `node --enable-source-maps server.cjs`. It targets Node.js 26 on Alpine
-Linux (musl) and requires `libxml2`; action validation additionally requires Java 21 and Groovy 5.0.5. The Docker
+Run it from the extracted bundle directory with `node --enable-source-maps dist/ts/index.js`. It targets Node.js 26 on
+Alpine Linux (musl) and requires `libxml2`; action validation additionally requires Java 21 and Groovy 5.0.5. The Docker
 image is the recommended deployment artifact because it includes the runtime environment.
-
-## Running the Server
-
-```bash
-pnpm start            # node dist/server.cjs
-```
-
-## Application packaging
-
-`POST /applications/package` builds a cloud NAE application ZIP from `multipart/form-data`. Send the manifest fields
-`appId`, `name`, and `version` (required) plus `description`, `author`, and `title` (optional), together with one or more
-process XML files whose root `<id>` is `<appId>/<processId>`. A file named `manifest.xml` is used verbatim; its `app_id`
-names the application folder and its `processes` list must match the uploads. Otherwise the manifest is generated from
-the fields and the `<id>` inside each process XML. Generated manifests still omit the optional NAE `imports`,
-`dependencies`, `assets`, and `app_meta` fields. The response is `application/zip` with `manifest.xml` at the root and
-processes under `processes/<appId>/<processId>.xml`.
-
-Pass `validate=true` to validate every process before packaging; invalid processes return `422` with issues. For
-incremental uploads, use a batch. `validate=true` works on both the one-shot endpoint and batches.
-
-| Endpoint                                            | Purpose                                                                                                  |
-|-----------------------------------------------------|----------------------------------------------------------------------------------------------------------|
-| `POST /applications/package/batches`                | Start a batch with manifest fields or `manifest.xml`, plus optional `validate=true`. Returns `{batchId, processCount, validate, expiresAt}`. |
-| `POST /applications/package/batches/:id/processes`  | Add one or more process XMLs scoped to the batch application. With `validate=true`, invalid processes return `422` with issues and are not added. |
-| `POST /applications/package/batches/:id/complete`   | Return the ZIP and delete the batch.                                                                     |
-| `DELETE /applications/package/batches/:id`          | Cancel the batch.                                                                                        |
-
-Batches are kept in memory for 30 minutes after the last successful upload, are lost on restart, and are not shared
-between replicas. Limits are 5 MiB per file, 100 files per request, 16 KiB per field, 100 processes and 50 MiB
-(including the manifest) per application, at most 10 open batches, 200 MiB retained across batches, and 3 uploads
-buffered at the same time. The endpoints
-return `400` for invalid requests, `404` for unknown or expired batches, `409` for duplicate process ids, `413` for
-limits, `422` for validation failures, and `503` when validation, batch capacity, or upload capacity is unavailable. They are not
-authenticated; deployment infrastructure must protect them.
-
-## Security
-
-The server has no authentication and compiles user-supplied Groovy. Read [SECURITY.md](SECURITY.md) before exposing it,
-and report vulnerabilities privately as described there.
 
 ## Learn More
 

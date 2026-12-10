@@ -1,6 +1,9 @@
+# vite (vitest) ships an optional install script of its own; it is not our dependency and not needed.
+strictDepBuilds: false
 allowBuilds:
-  esbuild: true
   libxmljs5: true
+  # pulled in by the OpenTelemetry exporters; its postinstall only emits an optional notice
+  protobufjs: false
 minimumReleaseAgeExclude:
   - '@xmcp-dev/compiler@1.6.0'
   - xmcp@1.6.0

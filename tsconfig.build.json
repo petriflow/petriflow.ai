@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["test", "src/ts/tools", "src/ts/resources", "src/middleware.ts"]
+}
