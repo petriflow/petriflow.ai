@@ -120,11 +120,12 @@ export class ReleaseSyncService {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         report.failedVersions.push({version, message});
-        getLogger().warn(`Failed to install Petriflow ${version}: ${message}`);
+        getLogger().warn({event: "release.install_failed", version, reason: message.slice(0, 500)}, "Failed to install a Petriflow release");
       }
     }
 
     getLogger().info({
+      event: "release.sync_completed",
       discoveredVersions: report.discoveredVersions,
       downloadedVersions: report.downloadedVersions,
       alreadyInstalledVersions: report.alreadyInstalledVersions,

@@ -49,6 +49,20 @@ test("installs a valid manifest and release dataset", () => {
   });
 });
 
+test("logs snapshot.installed for a first install", () => {
+  withSnapshot((snapshotPath, storage) => {
+    const info: Array<{context: unknown; message: string}> = [];
+    setLogger({info: (context: unknown, message: string) => info.push({context, message})} as unknown as Parameters<typeof setLogger>[0]);
+    try {
+      new PetriflowSnapshotService(snapshotPath, storage).install();
+      expect(info).toHaveLength(1);
+      expect(info[0].context).toMatchObject({event: "snapshot.installed", version: "1.2.3", files: expect.any(Number)});
+    } finally {
+      setLogger(pino({level: "silent"}));
+    }
+  });
+});
+
 test("accepts snapshots with no published release date", () => {
   withSnapshot((snapshotPath, storage) => {
     const manifest = new PetriflowSnapshotService(snapshotPath, storage).install();
@@ -93,6 +107,7 @@ test("replaces a stale stored copy of the same version, so a new image's snapsho
       expect(storage.hasVersion("1.2.3")).toBe(true);
       expect(info).toHaveLength(1);
       expect(info[0].message).toMatch(/replaced/i);
+      expect(info[0].context).toMatchObject({event: "snapshot.replaced", version: "1.2.3"});
     } finally {
       setLogger(pino({level: "silent"}));
     }

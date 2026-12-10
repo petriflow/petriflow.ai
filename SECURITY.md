@@ -39,47 +39,101 @@ problems we want to hear about:
 
 ## Security model
 
-Knowing what the server does and does not protect helps you report real problems and deploy it safely.
+Knowing what the server does and does not protect helps you report real problems and deploy it safely. The server is built
+to run **anonymously on the public internet**; this section says what is anonymous by design, which layers protect it, and what
+the deployer must still do.
 
-### No authentication
+### Anonymous by design
 
-The server has **no authentication**. Anyone who can reach it can call every tool, read the bundled language data, use
-the packaging endpoints under `/applications/package`, and (in `REMOTE` mode) call `POST /admin/petriflow/sync`.
-This is a documented design choice, not a vulnerability:
+The server has **no authentication**, and that is a documented design choice, not a vulnerability. On the **public listener**
+(default port 3000) anyone can call every MCP tool at `/mcp`, read the bundled language data, and use the packaging endpoints
+under `/applications/*`. Batch ids returned by the packaging endpoints are bearer capabilities: whoever knows an id can
+extend, complete or cancel that batch.
 
-- Bind to loopback (the default is `127.0.0.1`, for example `-p 127.0.0.1:3000:3000` with Docker) and put an
-  authenticated reverse proxy in front of `/mcp`, `/applications/package` and `/admin/petriflow/sync`.
-- Do not expose the container port to an untrusted network as it is.
+The **internal listener** (default port 9090) serves `/health`, `/ready`, `/metrics` and, in `REMOTE` mode,
+`POST /admin/petriflow/sync`. It is unauthenticated and must never be reachable from untrusted networks. The public port
+answers `404` for all of these paths.
 
-### Untrusted action code
+### Protection layers
 
-`validate_action`, `validate_process`, and packaging with `validate=true` compile user-supplied Groovy in a Groovy
-daemon. The code is compiled, never run, but the Groovy compiler can run code that an annotation names (`@ASTTest`,
-`@Grab`). The daemon therefore parses the source first and **rejects every annotation** before compiling. Releases up
-to and including 1.1.2 do not have this protection and let a caller run commands on the server through these entry
-points; the fix is in the release after 1.1.2. Upgrade, and until then keep the validators unreachable from untrusted
-callers (disable them with `PETRIFLOW_DISABLED_TOOLS=validate_action,validate_process` and
-`PETRIFLOW_DISABLED_RULES=action-validation`, and do not use `validate=true`).
+| Layer | What it does |
+|---|---|
+| Annotation and call guard | `validate_action`, `validate_process` and packaging with `validate=true` compile user-supplied Groovy in a Groovy daemon. The code is compiled, never run, but the compiler can run code that an annotation names (`@ASTTest`, `@Grab`). The daemon parses the source first and **rejects every annotation** (only the wrapper's own exact `@CompileStatic(extensions=[…])` is exempt) and calls named `macro`, `buildFromCode`, `buildFromString`, `buildFromSpec`, `GQ` and `GQL` (the macro, AST-builder and GINQ transformations are triggered by name) before compiling. The guard is covered by a regression corpus, a seeded fuzz and targeted guard tests against the real daemon (Groovy 5.0.5, the image's, and 5.1.0). |
+| XML guard | Every untrusted XML (`validate_process`, manifest and process uploads) is scanned in linear time before libxml2 sees it: more than 256 attributes on an element (libxml2 is quadratic there and parses on the event loop), any `DOCTYPE`, UTF-16/32 and non-UTF-8-compatible encodings are refused. Parse options turn off entity substitution, DTD loading and network access. |
+| Resource bounds | Constant, not configurable: 256 attributes per element, Groovy nesting depth 128, 200 issues per `validate_process` answer, one retry for a job displaced by a dying daemon. Configurable: see the rows below and [Configuration](docs/getting-started/configuration.md). A compile is charged the characters of the process functions it is compiled with. Node's header and request timeouts are checked every second; a response a client does not read is cut off after `PACKAGE_RESPONSE_TIMEOUT_MS`. |
+| JVM caps | Each daemon has heap, stack and metaspace caps, exits on out-of-memory, has Grape (dependency download) disabled, runs at lower priority and receives a minimal environment, so server secrets are not in its environment. |
+| Pool and budgets | A pool of daemons with one job at a time each; a compile that takes too long kills and replaces its daemon; a bounded queue refuses more work as "busy"; MCP callers keep part of the queue when packaging is busy; queued work of disconnected clients is dropped; per-action, per-document and per-request character limits and tool input caps apply. |
+| Packaging limits | Limits on file size, files per request, field size, processes (also as declared by a manifest) and package size, open batches and retained bytes, concurrent requests; per-client quotas (IPv4 address, IPv6 `/64`) for open batches and concurrent requests; slots held until the response has been written; a deadline on reading an upload (a trickling upload is cut off with `408`) and on writing the response; an absolute batch lifetime; all configurable. Batch ids must be strict lowercase UUIDs before they reach a path or a key. |
+| Two listeners | Operational and admin endpoints live on a separate port and do not exist on the public one. |
+| Response hygiene | Security headers on every response, a Content-Security-Policy on the landing page, `Cache-Control: no-store` on APIs, generic 5xx bodies without messages or stack traces, a request id on every response. |
+| Privacy of logs and traces | Logs never contain request bodies, XML, action code, uploaded content, file names, query strings, raw URLs, credential headers, batch ids (not even inside a disk or Valkey error) or the JVM options. The client IP address is logged by the access log; the batch stores keep the client key (IPv4 address, or IPv6 `/64` prefix) for the life of a batch (`meta.json`, or the `client` field in Valkey) and never log it. Exported spans carry the route template (or `unmatched`) as the path and no client address, user agent, `Host`, query or machine and process attributes; incoming `traceparent` is ignored unless you opt in. |
+| Process hygiene | The image runs as numeric uid `1000` under `tini`; it has a Java JRE only (no compiler or build tools) and its code is root-owned and read-only for the server user, so code execution as that user cannot persist by editing it. Shutdown drains in-flight requests. |
 
-Even with this protection:
+Even with these layers, validation of untrusted Groovy is the most security-sensitive part of the server, and a bypass of
+the annotation guard would let a caller run code as the server user. The remaining layers limit the damage and the deployer's
+hardening (below) is what contains it. Releases up to and including 1.1.2 do not have this protection and let a caller run
+commands on the server through these entry points, and let one XML document of under 1 MiB (an element with tens of
+thousands of attributes) freeze the server for tens of seconds; the fixes are described in the
+[changelog](CHANGELOG.md). Upgrade, and until then keep the validators unreachable from untrusted callers (disable them with
+`PETRIFLOW_DISABLED_TOOLS=validate_action,validate_process` and `PETRIFLOW_DISABLED_RULES=action-validation`, and do not use
+`validate=true`; the packaging endpoints parse uploaded XML too, so keep them unreachable as well).
 
-- The daemon runs as the same user as the server. Run the container as the non-root `node` user (the image does) and
-  avoid mounting secrets or the Docker socket into it.
-- Limit what the container can reach on the network if it handles callers you do not trust.
-- A request the daemon does not answer within 30 seconds restarts it, and at most 100 requests may wait.
+### What the deployer must still do
+
+The server does not replace infrastructure controls. For a public deployment:
+
+- **TLS and rate limiting at the ingress.** The server has per-client upload and batch quotas, but no general request rate
+  limit and no TLS. Add request size and rate limits at the proxy. Set `TRUST_PROXY` to the proxy's address range or the
+  **exact** number of proxies so quotas see real client addresses (otherwise all clients behind the proxy share one quota,
+  and the server logs `config.trust_proxy_off`; a hop count larger than the real number of proxies lets a client choose its
+  own address).
+- **Rate-limit the cheap-but-not-free requests.** Batch requests with random, well-formed ids (`POST …/processes`,
+  `POST …/complete`, `DELETE`) cost one store round trip each and `DELETE` is outside the upload limits; the creation of
+  batches is bounded by quotas but not rate limited. Both are ingress work.
+- **Browser access to `/mcp` is not served by the server.** `/mcp` answers `Access-Control-Allow-Origin: *` on actual
+  responses (set by the MCP adapter) but does **not** answer CORS preflights: `OPTIONS /mcp` is a `404` without CORS headers.
+  This is deliberate: the server is meant to be called by MCP clients and server-side proxies, not directly by third-party
+  browser pages, and a page that sends a JSON `Content-Type` cannot call `/mcp` cross-origin (the preflight fails). Browser
+  integrations go through their own backend or a gateway that terminates CORS. `/applications/*` has its own allow-list
+  (`CORS_PACKAGING_ORIGINS`) and answers its preflight.
+- **Trace context.** The server ignores an incoming `traceparent` by default (`OTEL_PROPAGATORS=none`), because a caller's
+  sampled flag would force export of its requests and choose trace ids in your backend. Opt in with
+  `OTEL_PROPAGATORS=tracecontext` only behind an ingress that sets or strips the header.
+- **Never expose the internal port** (`9090`). Allow only the orchestrator's probes and the metrics scraper.
+- **Deny egress.** In `LOCAL` mode the server needs no outbound traffic at all; allow only Valkey and the telemetry collector
+  when you use them. This is the main limiter of the blast radius if the Groovy guard were ever bypassed.
+- **Run hardened:** read-only root filesystem, numeric non-root user, all capabilities dropped, `no-new-privileges`, no mounted
+  secrets or service-account tokens, no container socket. Mount only the writable paths of the
+  [deployment contract](docs/operations/deployment-contract.md) (`/app/storage`, `/app/batches`); `scripts/conformance.sh`
+  checks an image against this posture (it is not run in CI: run it on the release image). Do not clear `JAVA_HOME` (the
+  JRE-only image needs it for Groovy).
+- **Set resource limits** (memory and CPU) and a restart policy; the Groovy JVMs dominate memory and burst CPU (see
+  [capacity](docs/operations/capacity.md)).
+- **Valkey** (if used): a dedicated instance or key prefix, `maxmemory` at least `PACKAGE_MAX_RETAINED_BYTES` plus headroom with
+  the `noeviction` policy, an ACL user limited to the key prefix, TLS, and the password supplied from a secret
+  ([scaling](docs/operations/scaling.md#valkey-operations)).
+- **Do not run `REMOTE` mode** in a public replicated deployment; it is for a single trusted instance.
 
 ### Uploads and resource limits
 
-The packaging endpoints buffer uploads in memory. They enforce 5 MiB per file, 100 files per request, 16 KiB per
-field, 100 processes and 50 MiB per application, 10 open batches, 200 MiB retained across batches, and 3 uploads
-buffered at the same time (more get `503`). Batches live in memory, are not shared between replicas, and expire after
-30 minutes. A proxy should add its own request size and rate limits.
+The packaging endpoints buffer uploads in memory while reading them, and the defaults are: 5 MiB per file, 100 files per
+request, 16 KiB per field, 100 processes and 50 MiB per application, 10 open batches, 200 MiB retained across batches, 3
+concurrent requests per instance (`503` beyond that), 3 open batches and 2 concurrent requests per client (`429`), a 5 minute
+read deadline, a 2 minute deadline for writing the response, batches that expire 30 minutes after their last upload and 2
+hours after creation. Every value is an environment variable. Batches are stored on disk (or in Valkey), not in the Node
+heap. Be aware that `POST …/complete` assembles the ZIP in memory (about one to two times its compressed size, held until
+written), so size memory for the number of slots times the package size.
 
 ### XML handling
 
-Uploaded and validated XML is parsed with `libxmljs5`. External entities are not loaded: a document with an external
-entity pointing to a local file produces no file content. Process ids and application ids must match
-`[A-Za-z0-9][A-Za-z0-9._-]*`, so they are safe as folder and file names inside the generated package.
+Uploaded and validated XML is parsed with `libxmljs5` after the XML guard (see the table above): a `DOCTYPE`, an element
+with more than 256 attributes, UTF-16/32 input and non-UTF-8-compatible encodings are refused. Entities are not substituted,
+DTDs are not loaded and nothing is fetched from the network, so a document with an external entity pointing to a local file
+produces no file content. libxml2 still parses synchronously on the event loop, with no deadline: only the attribute and DTD
+vectors were found to be superlinear within the input caps, and an unknown one would still block the server (the upgrade
+path is parsing in a worker thread with a deadline). Process ids and application ids must match
+`[A-Za-z0-9][A-Za-z0-9._-]*`, so they are safe as folder and file names inside the generated package; ids that differ only
+by case collide when a package is extracted on a case-insensitive file system.
 
 ### Release data
 
@@ -91,12 +145,15 @@ entity pointing to a local file produces no file content. Process ids and applic
 ## Hardening checklist
 
 - Pin an exact image tag; do not run `latest` in production.
-- Keep the port on loopback and require authentication at the proxy.
+- Route only `/mcp`, `/applications/*` and `/` to the internet; keep port 9090 on a private network.
+- Terminate TLS and rate-limit at the ingress; set `TRUST_PROXY`.
 - Disable what you do not need: `PETRIFLOW_DISABLED_TOOLS` and `PETRIFLOW_DISABLED_RULES` (see the README).
-- Set resource limits on the container (memory and CPU) and a restart policy.
-- Keep `/app/storage` writable only by the `node` user.
-- Watch the logs for `Groovy validator did not answer` and `Too many uploads in progress`: they show abuse or an
-  undersized deployment.
+- Read-only root filesystem, uid 1000, no capabilities, egress denied, memory and CPU limits, a restart policy and a
+  termination grace period larger than `SHUTDOWN_DELAY_MS + SHUTDOWN_GRACE_MS`.
+- Keep `/app/storage` and `/app/batches` writable only by uid 1000.
+- Watch the logs and metrics for abuse and undersizing: `groovy.queue.busy`, `groovy.daemon.timeout`, `package.rejected`
+  (reasons `quota`, `busy`), `package.response_timeout`, `http.request` with `status` 429 or 5xx or `aborted: true`,
+  `http.client_error`, and the alerts proposed in [observability](docs/operations/observability.md).
 
 ## Supply chain
 

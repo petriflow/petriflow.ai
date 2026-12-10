@@ -1,26 +1,47 @@
 import path from "node:path";
 import {strToU8, Zip, ZipDeflate} from "fflate";
-import {parseXml, type Element} from "libxmljs5";
+import type {Element} from "libxmljs5";
+import {isXmlGuardError, parseXmlSafely} from "./xml-guard";
 import {generateAppManifest, type AppManifestMetadata} from "./app-manifest.service";
+import {getConfig} from "./config.service";
+import {withSpan} from "../telemetry/tracing";
 import {isValidSegment, parseProcessIdentifier, type ProcessIdentifier} from "./process-identifier";
 
-export const PACKAGE_LIMITS = {
-  maxFileBytes: 5 * 1024 * 1024,
-  maxProcesses: 100,
-  maxPackageBytes: 50 * 1024 * 1024,
-  maxFieldBytes: 16 * 1024,
-  maxBatches: 10,
-  maxRetainedBytes: 200 * 1024 * 1024,
-  maxConcurrentUploads: 3,
-  batchTtlMs: 30 * 60 * 1000,
-} as const;
+/** Packaging limits from the environment (defaults and variable names: config.service.ts). */
+export const getPackageLimits = () => getConfig().packaging;
 
-export type PackageStatusCode = 400 | 404 | 409 | 413 | 503;
+export type PackageStatusCode = 400 | 404 | 408 | 409 | 413 | 429 | 499 | 503;
+
+/** Stable `reason` of the `package.rejected` log event (and later the metric label). */
+export type PackageRejectionReason =
+  | "size" | "count" | "quota" | "busy" | "timeout" | "invalid" | "validation_unavailable" | "store" | "aborted";
 
 export class PackageError extends Error {
-  constructor(message: string, readonly statusCode: PackageStatusCode = 400) {
+  /**
+   * `retryAfterSeconds` becomes the `Retry-After` header of 429/503 answers. `reason` is only needed where the status
+   * alone does not say why (503: validator vs storage vs busy); see {@link packageRejectionReason}.
+   */
+  constructor(
+    message: string,
+    readonly statusCode: PackageStatusCode = 400,
+    readonly retryAfterSeconds?: number,
+    readonly reason?: PackageRejectionReason,
+  ) {
     super(message);
     this.name = "PackageError";
+  }
+}
+
+/** Why a packaging request was turned away, for logs and metrics. Never derived from user input. */
+export function packageRejectionReason(error: PackageError): PackageRejectionReason {
+  if (error.reason) return error.reason;
+  switch (error.statusCode) {
+    case 408: return "timeout";
+    case 413: return /process limit/.test(error.message) ? "count" : "size";
+    case 429: return "quota";
+    case 499: return "aborted";
+    case 503: return /unavailable/.test(error.message) ? "store" : "busy";
+    default: return "invalid";
   }
 }
 
@@ -28,6 +49,13 @@ export interface ProcessXmlFile {
   name: string;
   id: string;
   content: Buffer;
+}
+
+/** A process whose bytes are read on demand (e.g. from disk), so a large package is never fully in memory. */
+export interface ProcessSource {
+  id: string;
+  size: number;
+  chunks(): AsyncIterable<Uint8Array>;
 }
 
 export interface ApplicationPackage {
@@ -46,7 +74,7 @@ export interface ApplicationManifest {
 export interface ApplicationPackageInput {
   manifest?: ApplicationManifest;
   metadata?: AppManifestMetadata;
-  processes: ProcessXmlFile[];
+  processes: Array<ProcessXmlFile | ProcessSource>;
 }
 
 export interface ApplicationPackageLimits {
@@ -58,11 +86,16 @@ export const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => se
 
 const ZIP_CHUNK_BYTES = 1024 * 1024;
 
+interface ZipEntry {
+  name: string;
+  chunks: () => AsyncIterable<Uint8Array>;
+}
+
 /**
  * Zips the entries on the main thread, one megabyte at a time, giving the event loop a turn after
  * each chunk. A one-shot `zipSync` of a 50 MiB package blocks every other request for over a second.
  */
-async function zipEntries(entries: Record<string, Uint8Array>): Promise<Buffer> {
+async function zipEntries(entries: ZipEntry[]): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   let failure: Error | null = null;
   const zip = new Zip((error, chunk) => {
@@ -70,16 +103,25 @@ async function zipEntries(entries: Record<string, Uint8Array>): Promise<Buffer> 
     else chunks.push(chunk);
   });
 
-  for (const [name, data] of Object.entries(entries)) {
-    const file = new ZipDeflate(name, {level: 6});
+  for (const entry of entries) {
+    const file = new ZipDeflate(entry.name, {level: 6});
     zip.add(file);
-    let offset = 0;
-    do {
-      const end = Math.min(offset + ZIP_CHUNK_BYTES, data.length);
-      file.push(data.subarray(offset, end), end >= data.length);
-      offset = end;
-      await yieldToEventLoop();
-    } while (offset < data.length);
+    // One chunk of lookahead: the last piece of the source must be pushed with the final flag.
+    let pending: Uint8Array | undefined;
+    const flush = async (data: Uint8Array, final: boolean) => {
+      let offset = 0;
+      do {
+        const end = Math.min(offset + ZIP_CHUNK_BYTES, data.length);
+        file.push(data.subarray(offset, end), final && end >= data.length);
+        offset = end;
+        await yieldToEventLoop();
+      } while (offset < data.length);
+    };
+    for await (const chunk of entry.chunks()) {
+      if (pending) await flush(pending, false);
+      pending = chunk;
+    }
+    await flush(pending ?? new Uint8Array(0), true);
   }
   zip.end();
 
@@ -87,7 +129,8 @@ async function zipEntries(entries: Record<string, Uint8Array>): Promise<Buffer> 
   return Buffer.concat(chunks);
 }
 
-const XML_OPTIONS = {noent: false, dtdload: false, nonet: true} as const;
+const inMemory = (content: Uint8Array) => async function* () { yield content; };
+
 
 /** Reduce an uploaded filename to a safe ZIP entry name. */
 export function sanitizeFileName(filename: string): string {
@@ -121,8 +164,11 @@ function decodeXml(content: Buffer, description: string): string {
 
 function parseDocument(text: string, description: string) {
   try {
-    return parseXml(text, XML_OPTIONS);
-  } catch {
+    // The guard runs before libxml2: a start tag with thousands of attributes takes libxml2 quadratic time (seconds for
+    // under 1 MB), and uploads can be tens of MiB.
+    return parseXmlSafely(text);
+  } catch (error) {
+    if (isXmlGuardError(error)) throw new PackageError(`${error.message} in ${description}`, 400);
     throw new PackageError(`Invalid XML in ${description}`, 400);
   }
 }
@@ -155,8 +201,16 @@ export function parseProcessXml(filename: string, content: Buffer): ProcessXmlFi
   return {name, id, content};
 }
 
-/** Parses a provided manifest, requiring an app id and application-scoped process references. */
-export function parseManifestXml(content: Buffer): ApplicationManifest {
+/** At most this many ids appear in an error message, however many a manifest or upload carries. */
+const MAX_LISTED_IDS = 20;
+const listIds = (ids: string[]): string =>
+  ids.length === 0 ? "none" : ids.slice(0, MAX_LISTED_IDS).join(", ") + (ids.length > MAX_LISTED_IDS ? `, … and ${ids.length - MAX_LISTED_IDS} more` : "");
+
+/**
+ * Parses a provided manifest, requiring an app id and application-scoped process references.
+ * `maxProcesses` bounds the declared ids (413): a 5 MiB manifest could declare hundreds of thousands.
+ */
+export function parseManifestXml(content: Buffer, maxProcesses: number = getPackageLimits().maxProcesses): ApplicationManifest {
   const text = decodeXml(content, "manifest.xml");
   if (!text.trim()) {
     throw new PackageError("Empty manifest.xml", 400);
@@ -182,6 +236,9 @@ export function parseManifestXml(content: Buffer): ApplicationManifest {
   ).map(node => node.text().trim());
   if (processIds.length === 0) {
     throw new PackageError("manifest.xml must declare at least one process", 400);
+  }
+  if (processIds.length > maxProcesses) {
+    throw new PackageError("Application package exceeds the process limit", 413);
   }
   if (new Set(processIds).size !== processIds.length) {
     throw new PackageError("manifest.xml declares duplicate process ids", 400);
@@ -229,7 +286,7 @@ export function assertProcessBelongsToApp(processId: string, appId: string): Pro
   return identifier;
 }
 
-function uniqueProcessIds(processes: ProcessXmlFile[]): string[] {
+function uniqueProcessIds(processes: Array<{id: string}>): string[] {
   const ids = new Set<string>();
 
   for (const process of processes) {
@@ -243,10 +300,18 @@ function uniqueProcessIds(processes: ProcessXmlFile[]): string[] {
 }
 
 /** Builds the application ZIP from a provided or generated manifest. */
-export async function buildApplicationPackage(
+export function buildApplicationPackage(
   input: ApplicationPackageInput,
-  limits: ApplicationPackageLimits = PACKAGE_LIMITS,
+  limits: ApplicationPackageLimits = getPackageLimits(),
 ): Promise<ApplicationPackage> {
+  return withSpan("package.build", {processes: input.processes.length}, async (span) => {
+    const built = await buildPackage(input, limits);
+    span.setAttribute("bytes", built.archive.length);
+    return built;
+  });
+}
+
+async function buildPackage(input: ApplicationPackageInput, limits: ApplicationPackageLimits): Promise<ApplicationPackage> {
   if (input.processes.length === 0) {
     throw new PackageError("At least one process XML file is required", 400);
   }
@@ -264,8 +329,9 @@ export async function buildApplicationPackage(
   const processEntries = input.processes.map(process => {
     const identifier = assertProcessBelongsToApp(process.id, appId);
     return {
-      entry: `processes/${appId}/${identifier.processId}.xml`,
-      content: process.content,
+      name: `processes/${appId}/${identifier.processId}.xml`,
+      size: "content" in process ? process.content.length : process.size,
+      chunks: "content" in process ? inMemory(process.content) : () => process.chunks(),
     };
   });
 
@@ -278,7 +344,7 @@ export async function buildApplicationPackage(
     const extra = [...uploaded].filter(id => !declared.has(id));
     if (missing.length > 0 || extra.length > 0) {
       throw new PackageError(
-        `manifest.xml processes do not match uploads (missing: ${missing.join(", ") || "none"}; extra: ${extra.join(", ") || "none"})`,
+        `manifest.xml processes do not match uploads (missing: ${listIds(missing)}; extra: ${listIds(extra)})`,
         400,
       );
     }
@@ -290,19 +356,19 @@ export async function buildApplicationPackage(
     manifestContent = Buffer.from(strToU8(manifestXml));
   }
 
-  const totalBytes = manifestContent.length +
-    input.processes.reduce((sum, process) => sum + process.content.length, 0);
+  const totalBytes = manifestContent.length + processEntries.reduce((sum, entry) => sum + entry.size, 0);
   if (totalBytes > limits.maxPackageBytes) {
     throw new PackageError("Application package exceeds the size limit", 413);
   }
 
-  const entries: Record<string, Uint8Array> = {"manifest.xml": manifestContent};
-  for (const process of processEntries) {
-    entries[process.entry] = process.content;
-  }
+  const entries: ZipEntry[] = [{name: "manifest.xml", chunks: inMemory(manifestContent)}, ...processEntries];
 
   return {
-    archive: await zipEntries(entries),
+    archive: await withSpan("package.zip", {entries: entries.length}, async (span) => {
+      const archive = await zipEntries(entries);
+      span.setAttribute("bytes", archive.length);
+      return archive;
+    }),
     manifestXml,
     processIds,
   };

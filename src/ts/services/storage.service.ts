@@ -1,12 +1,13 @@
 import path from "node:path";
 import fs from "node:fs";
-import {randomUUID} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {valid as isValidVersion} from "semver";
 import {getSingleton} from "./singleton-registry.service";
+import {paths} from "./paths";
 
 export class StorageService {
 
-  static readonly STORAGE_PATH = path.join(__dirname, 'storage');
+  static readonly STORAGE_PATH = paths.storageDir;
   readonly storagePath: string;
 
   constructor(storagePath = StorageService.STORAGE_PATH) {
@@ -90,9 +91,12 @@ export class StorageService {
   /**
    * Atomically installs files by copying them from a source directory without decoding their contents.
    * With `replace`, an existing copy of the version is swapped for the new files (the new files are
-   * fully copied before the old copy is removed, so an invalid source keeps the stored copy).
+   * fully copied before the old copy is removed, so an invalid source keeps the stored copy). A stored copy that
+   * already has the same content (its `.complete` marker carries a SHA-256 of the files) is left alone, so
+   * instances that start together on one shared volume do not delete each other's copy.
    *
-   * @returns false when the version already exists and `replace` is not set, true when installed
+   * @returns false when nothing was written (the version exists and `replace` is not set, or the stored copy is
+   *   identical), true when installed
    */
   installVersionFromDirectory(
     version: string,
@@ -110,6 +114,9 @@ export class StorageService {
     if (!fs.existsSync(sourceRoot) || !fs.statSync(sourceRoot).isDirectory()) {
       throw new Error(`Release source directory not found: ${sourceDirectory}`);
     }
+
+    const marker = replace ? `${version}\n${this.digest(sourceRoot, version, relativePaths)}` : version;
+    if (replace && this.readMarker(version) === marker) return false;
 
     const temporaryPath = fs.mkdtempSync(path.join(this.storagePath, `.tmp-${version}-${randomUUID()}-`));
     try {
@@ -129,17 +136,36 @@ export class StorageService {
         fs.copyFileSync(sourceFile, destination, fs.constants.COPYFILE_EXCL);
       }
 
-      fs.writeFileSync(path.join(temporaryPath, ".complete"), version, {encoding: "utf-8", flag: "wx"});
+      fs.writeFileSync(path.join(temporaryPath, ".complete"), marker, {encoding: "utf-8", flag: "wx"});
       if (replace) fs.rmSync(targetPath, {recursive: true, force: true});
       fs.renameSync(temporaryPath, targetPath);
       return true;
     } catch (error) {
       fs.rmSync(temporaryPath, {recursive: true, force: true});
-      if (!replace && fs.existsSync(targetPath) && this.hasVersion(version)) {
+      // Lost a race: another process installed the same content (or, without `replace`, any complete copy) first.
+      if (fs.existsSync(targetPath) && this.hasVersion(version) && (!replace || this.readMarker(version) === marker)) {
         return false;
       }
       throw error;
     }
+  }
+
+  /** The `.complete` marker of an installed version, or undefined. */
+  private readMarker(version: string): string | undefined {
+    try {
+      return fs.readFileSync(path.join(this.getVersionPath(version), ".complete"), "utf-8");
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** SHA-256 over the relative paths and contents of the files to install (small: the snapshot is about 1 MB). */
+  private digest(sourceRoot: string, version: string, relativePaths: string[]): string {
+    const hash = createHash("sha256");
+    for (const relativePath of [...relativePaths].sort()) {
+      hash.update(relativePath).update("\0").update(fs.readFileSync(this.getVersionFilePath(version, relativePath, sourceRoot))).update("\0");
+    }
+    return hash.digest("hex");
   }
 
   private getVersionPath(version: string): string {

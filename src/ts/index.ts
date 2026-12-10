@@ -1,10 +1,11 @@
-import Fastify from "fastify";
-import {xmcpHandler} from "@xmcp/adapter";
-import {fastifyStatic} from "@fastify/static";
-import path from "node:path";
-import {existsSync} from "node:fs";
+// First on purpose: OpenTelemetry instrumentation must be registered before http, fastify and pino are loaded. Already
+// done when the process was started with NODE_OPTIONS=--require telemetry.js (module cache); a no-op without OTEL_* env.
+import "./telemetry/telemetry";
+// Second on purpose: validates the configuration and the storage directory before any service loads (see the file).
+import "./startup-guard";
+import {xmcpHandler} from "#xmcp/adapter";
 import cache from "./services/cache.service";
-import {setLogger} from "./services/logger.service";
+import {getLogger, serviceVersion} from "./services/logger.service";
 import {featureFlags, knownToolNames} from "./services/feature-flags.service";
 import validationService from "./services/validation.service";
 import actionValidationService from "./services/action-validation.service";
@@ -13,70 +14,103 @@ import releaseSyncService from "./services/release-sync.service";
 import petriflowSnapshotService from "./services/petriflow-snapshot.service";
 import petriflowVersionService from "./services/petriflow-version.service";
 import {PetriflowRuntimeService} from "./services/petriflow-runtime.service";
-import {registerPetriflowSyncRoute} from "./routes/petriflow-sync.route";
-import {registerApplicationPackageRoutes} from "./routes/application-package.route";
-import {getPetriflowMode, getServerHost} from "./services/server-config.service";
+import {getConfig, summarizeConfig, type Config} from "./services/config.service";
+import {configWarnings} from "./services/config-warnings";
+import {listenQuietly} from "./http/listen";
+import {buildPublicApp} from "./http/public-server";
+import {buildInternalApp, type InternalRoute} from "./http/internal-server";
+import {batchDirCheck, Readiness} from "./http/readiness.service";
+import {prometheusRoute} from "./telemetry/prometheus-route";
+import {registerObservableMetrics, setMetricSources} from "./telemetry/metrics";
+import {shutdownTelemetry} from "./telemetry/handle";
+import {createShutdown, installProcessHandlers} from "./http/shutdown";
 
-const app = Fastify({
-  logger: {
-    level: process.env.LOG_LEVEL ?? "info"
+/**
+ * Extension point for the internal listener (`/metrics` and other operational routes added by later tracks).
+ * Entries are registered on the internal app before it starts listening.
+ */
+const internalRoutes: InternalRoute[] = [];
+
+async function main(): Promise<void> {
+  const config: Config = getConfig();
+
+  // The one pino instance: both listeners, the services and the xmcp adapter graph (through the registry) log through it.
+  const log = getLogger();
+  log.info({event: "config.effective", config: summarizeConfig(config)}, "Effective configuration");
+  for (const warning of configWarnings(config)) log.warn({event: warning.event}, warning.message);
+  const publicApp = buildPublicApp({config, mcpHandler: xmcpHandler, logger: log});
+
+  const unknownDisabledFeatures = [
+    ...featureFlags.unknownRuleNames(rules.map(rule => rule.name)).map(name => `rule:${name}`),
+    ...featureFlags.unknownToolNames(knownToolNames).map(name => `tool:${name}`)
+  ];
+  if (unknownDisabledFeatures.length > 0) {
+    log.warn({event: "config.unknown_features", features: unknownDisabledFeatures}, "Ignoring unknown disabled feature names");
   }
-});
-setLogger(app.log);
+  validationService.registerRules(getEnabledRules());
 
-const unknownDisabledFeatures = [
-  ...featureFlags.unknownRuleNames(rules.map(rule => rule.name)).map(name => `rule:${name}`),
-  ...featureFlags.unknownToolNames(knownToolNames).map(name => `tool:${name}`)
-];
-if (unknownDisabledFeatures.length > 0) {
-  app.log.warn({features: unknownDisabledFeatures}, "Ignoring unknown disabled feature names");
-}
-
-validationService.registerRules(getEnabledRules());
-const port = Number(process.env.PORT ?? 3000);
-const host = getServerHost();
-const petriflowMode = getPetriflowMode();
-const petriflowRuntimeService = new PetriflowRuntimeService(
-  petriflowSnapshotService,
-  petriflowVersionService,
-  releaseSyncService,
-  (context, message) => app.log.warn(context, message),
-);
-const publicDir = [path.join(__dirname, 'public'), path.join(__dirname, '../public')]
-  .find(existsSync)!
-
-
-app.get("/health", async () => ({status: "ok"}));
-app.addHook("onClose", async () => actionValidationService.close());
-app.post("/mcp", xmcpHandler);
-app.get("/mcp", xmcpHandler);
-registerPetriflowSyncRoute(app, releaseSyncService, {syncEnabled: petriflowMode === "REMOTE"});
-registerApplicationPackageRoutes(app);
-
-app.register(fastifyStatic, {
-  root: publicDir
-})
-
-async function start(): Promise<void> {
-  try {
-    await petriflowRuntimeService.initialize(petriflowMode);
-  } catch (error) {
-    app.log.error({err: error}, "Petriflow data initialization failed; server will not start");
-    process.exitCode = 1;
-    return;
+  const metricsRoute = prometheusRoute();
+  if (metricsRoute) internalRoutes.push(metricsRoute);
+  else if (process.env.OTEL_METRICS_EXPORTER?.includes("prometheus")) {
+    log.warn({event: "telemetry.prometheus_unavailable"}, "OTEL_METRICS_EXPORTER=prometheus is set but the OpenTelemetry SDK did not start; /metrics is not served");
   }
+  setMetricSources({groovy: () => ({queueLength: actionValidationService.health().queueLength, inflight: actionValidationService.inflight()})});
+  registerObservableMetrics(serviceVersion());
+
+  const readiness = new Readiness(() => actionValidationService.health());
+  // Only the filesystem store depends on a local directory; Valkey and memory batches never touch it.
+  if (config.packaging.batchStore === "filesystem") {
+    readiness.addCheck("batches", batchDirCheck(config.packaging.batchDir, {log}));
+  }
+  const internalApp = buildInternalApp({
+    config, readiness, syncService: releaseSyncService, logger: log, routes: internalRoutes,
+  });
+  const shutdown = createShutdown({
+    readiness,
+    delayMs: config.shutdown.delayMs,
+    graceMs: config.shutdown.graceMs,
+    servers: [publicApp, internalApp].map((app) => ({
+      close: () => app.close(),
+      closeIdleConnections: () => app.server.closeIdleConnections(),
+      destroyConnections: () => app.server.closeAllConnections(),
+    })),
+    closeServices: async () => {
+      actionValidationService.close();
+      await shutdownTelemetry();
+    },
+    exit: (code) => process.exit(code),
+    log,
+  });
+  installProcessHandlers(process, shutdown);
+
+  const runtime = new PetriflowRuntimeService(
+    petriflowSnapshotService, petriflowVersionService, releaseSyncService,
+    (context, message) => log.warn({event: "runtime.sync_incomplete", ...context}, message),
+  );
 
   try {
-    const address = await app.listen({port, host});
-    app.log.info("Cache initialized: ");
-    app.log.info(cache.status());
-    app.log.info(`Server running at ${address}`);
+    await runtime.initialize(config.mode);
+    // Do not wait for the JVM: listening is not delayed, readiness stays false until the warm-up compile is done.
+    void actionValidationService.warmUp().finally(() => readiness.markGroovyWarm());
+    // Public first: once the internal /health answers, the public port is already accepting connections.
+    const address = await listenQuietly(publicApp, {port: config.http.port, host: config.http.host});
+    await listenQuietly(internalApp, {port: config.http.internalPort, host: config.http.internalHost});
+    readiness.markStarted();
+    log.info({
+      event: "app.start",
+      address,
+      port: config.http.port, host: config.http.host,
+      internalPort: config.http.internalPort, internalHost: config.http.internalHost,
+      mode: config.mode,
+      cache: cache.status(),
+    }, "Server running");
   } catch (err) {
-    app.log.error(err);
-    process.exitCode = 1;
+    log.error({event: "app.start_failed", err}, "Startup failed; server will not start");
+    await Promise.allSettled([publicApp.close(), internalApp.close()]);
+    actionValidationService.close();
+    process.exit(1);
   }
 }
 
-void start();
-
-export default app;
+// Importing this module (tests) must not start servers; `node dist/ts/index.js` does.
+if (require.main === module) void main();

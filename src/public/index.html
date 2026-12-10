@@ -355,8 +355,6 @@
         <dd class="mcp-url">http://localhost:3000/mcp</dd>
         <dt>Transport</dt>
         <dd>Streamable HTTP</dd>
-        <dt>Health check</dt>
-        <dd>GET <span class="health-url">http://localhost:3000/health</span></dd>
       </dl>
     </div>
     <p style="margin-top:12px; font-size:0.85rem;">
@@ -656,13 +654,9 @@ curl -X POST "<span class="packaging-url">http://localhost:3000/applications/pac
 <script>
   (function () {
     var mcpUrl = window.location.origin + "/mcp";
-    var healthUrl = window.location.origin + "/health";
     var packagingUrl = window.location.origin + "/applications/package";
     document.querySelectorAll(".mcp-url").forEach(function (el) {
       el.textContent = mcpUrl;
-    });
-    document.querySelectorAll(".health-url").forEach(function (el) {
-      el.textContent = healthUrl;
     });
     document.querySelectorAll(".packaging-url").forEach(function (el) {
       el.textContent = packagingUrl;

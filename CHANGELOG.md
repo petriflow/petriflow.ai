@@ -7,37 +7,198 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This release hardens the server for anonymous use on the public internet. Read the **Changed** section before upgrading:
+health endpoints, the admin endpoint, the container user and the build moved.
+
 ### Security
 
 - The Groovy action validator no longer runs code from the action while compiling. Annotations such as `@ASTTest` and
   `@Grab` execute inside the Groovy compiler, so `validate_action`, `validate_process` and packaging with
   `validate=true` could be used to run commands on the server. Every annotation is now rejected before compilation
-  starts (`Annotations are not allowed in Petriflow actions: @Name`).
+  starts (`Annotations are not allowed in Petriflow actions: @Name`). Releases up to and including 1.1.2 are affected;
+  upgrade, or keep the validators unreachable from untrusted callers.
+- Defence in depth behind that guard: the Groovy JVMs run with Grape (dependency download) disabled, heap, stack and
+  metaspace caps and `ExitOnOutOfMemoryError`, at lower priority, and with a minimal environment that holds none of the
+  server's secrets. A regression corpus and a seeded fuzz of annotation exploits run against the real daemon.
+- The Groovy guard also refuses calls named `macro`, `buildFromCode`, `buildFromString`, `buildFromSpec`, `GQ` and `GQL`
+  (the macro, AST-builder and GINQ transformations pick them up by name), and the exemption for the wrapper's own
+  `@CompileStatic(extensions=[…])` now matches exactly, so a user-declared `ActionScript` class cannot use it.
+- **XML attribute flood fixed.** `validate_process` and the packaging endpoints parsed untrusted XML with libxml2, which takes
+  quadratic time for a start tag with many attributes: one document of under 1 MiB (100 000 attributes) froze the whole server
+  for about 40 seconds, and a 50 MiB upload was worse. A linear pre-scan now refuses an element with more than 256 attributes
+  (namespace declarations count) and any `DOCTYPE` (which also removes the quadratic DTD attribute-default path), as well as
+  UTF-16/32 input and non-UTF-8-compatible `encoding=` declarations that would hide the scan; the parse options are explicit
+  (no entity substitution, no DTD loading, no network). It is a normal `xml` issue in `validate_process` and a `400` in
+  packaging. Releases up to and including 1.1.2 are affected; upgrade, or keep `validate_process` and the packaging endpoints
+  unreachable from untrusted callers.
+- Validation is bounded: an action or function is limited to 65536 characters, a document to 500 actions and functions, and a
+  request or batch to 1 MiB of Groovy source; the tool inputs are capped (`definition` 65536 characters, `xml` 1 MiB);
+  at most 100 compiles wait (packaging may use about 80 % so MCP calls keep capacity); a compile longer than 10 s kills and
+  replaces its daemon. All limits are environment variables. The process functions an action is compiled with (only the ones
+  it can reach) are charged to the budgets on every compile, code nested more than 128 levels is refused before compilation,
+  and `validate_process` returns at most 200 issues.
+- Telemetry is private by default: a caller's `traceparent`/baggage is ignored (`OTEL_PROPAGATORS=none`; a sampled flag could
+  force every request of a caller to be exported), span paths are the route template or `unmatched`, client address, user agent,
+  `Host`, query and machine or process attributes are not exported, and SDK diagnostics reach the log only as a rate-limited,
+  clipped `telemetry.diag` event.
+- Packaging endpoints for anonymous callers: per-client quotas (3 open batches and 2 concurrent requests per client; IPv6
+  clients count per `/64`, IPv4-mapped IPv6 as IPv4), upload slots held until the response has been written with a write
+  deadline (`PACKAGE_RESPONSE_TIMEOUT_MS`, so a client that never reads the ZIP cannot keep memory and slots), a deadline on
+  reading an upload (`408`, `Connection: close`), an absolute batch lifetime of 2 h (touching a batch no longer extends it
+  indefinitely), cancellation of queued validation when the client disconnects, batch ids validated as strict lowercase UUIDs
+  before they touch a path or a key, `PACKAGE_MAX_PROCESSES` enforced on the one-shot endpoint and on the ids a manifest
+  declares (`413`), and `Cache-Control: no-store` on every `/applications/*` response. Batch ids no longer appear in any log
+  line, including disk and Valkey errors.
+- Slow clients are cut off on time: Node's header and request timeouts are now checked every second instead of every 30 s.
+- Two listeners: operational endpoints (`/health`, `/ready`, `/metrics`, `/admin/*`) are no longer on the public port.
+- Security headers on every response (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control:
+  no-store` for API responses) and a Content-Security-Policy on the landing page. Errors answer a generic body with a request
+  id; 5xx messages and stack traces never reach the client.
+- Logs never contain request bodies, XML, action code, uploaded content, file names, query strings, raw URLs, credentials
+  headers or batch ids (tested at `LOG_LEVEL=trace`).
+- The container runs as numeric uid:gid `1000:1000` under `tini`; the runtime stage has no build tools and only a Java **JRE**
+  (no `javac`), the application code is root-owned and read-only for the server user (only `/app/storage` and `/app/batches`
+  are writable by it), and the image is smaller (about 527 MB measured, was about 751 MB).
 
-### Fixed
+### Added
 
-- Action validation no longer hangs forever when `groovy` is not installed (the failed start is now reported and
-  retried on the next request), and no longer freezes the whole server on a long action: the field-reference regexes
-  were quadratic on long words.
-- A request the Groovy daemon does not answer within 30 seconds restarts the daemon; at most 100 requests may wait. A
-  deeply nested action (`StackOverflowError`) is reported as an error instead of killing the daemon and failing every
-  queued request. Multi-byte characters split across output chunks are decoded correctly, and a write error on the
-  daemon's stdin no longer crashes the server.
-- `LOCAL` startup replaces a stored copy of the snapshot's version with the snapshot files. An upgraded image used with
-  an old `/app/storage` volume kept serving the old files, for example no `components-definitions.json`, so
-  `list_components` was empty.
-- Packaging no longer blocks the server while zipping and parsing: the ZIP is built in 1 MiB steps with a turn for
-  other requests in between, and uploaded files are parsed one per turn. At most 3 uploads are buffered at once;
-  further ones get `503`.
-- A damaged `cache.json` is ignored instead of stopping startup, and the cache file is written atomically.
+- Public/internal listener split: public `PORT` (3000) serves `/mcp`, `/applications/*` and the landing page; internal
+  `INTERNAL_PORT` (9090, `INTERNAL_HOST`) serves `GET /health` (liveness), `GET /ready` (readiness) and, with the Prometheus
+  exporter, `GET /metrics`.
+- Readiness: `/ready` is `503` until data is initialised and the Groovy warm-up has finished, while draining, when the Groovy
+  validator is unhealthy (for example `groovy` is not installed), and (filesystem batch store) when `PACKAGE_BATCH_DIR` is not
+  writable. Valkey is deliberately not a check.
+- Graceful shutdown: on `SIGTERM` the server turns not ready at once, keeps listening for `SHUTDOWN_DELAY_MS` (5 s), drains
+  in-flight requests for up to `SHUTDOWN_GRACE_MS` (25 s) and stops the Groovy daemons; exit code 0 (1 when forced). A second
+  signal during the delay ends the delay and starts the drain; a signal while draining forces exit 1.
+- Groovy daemon pool (`GROOVY_POOL_SIZE`, default 2) with a ready handshake, warm-up at startup, per-daemon timeout and
+  restart, a queue with separate caps for MCP and packaging callers, and `health()` for readiness. A timeout or crash fails
+  only the running job (waiting jobs move once to another daemon); a daemon that fails to start is retried in the background
+  after 1 s, 2 s, 4 s … 30 s, and readiness recovers by itself.
+- Batch stores behind one interface: filesystem (default; batches live in `PACKAGE_BATCH_DIR`, outside the Node heap, and
+  survive a restart on a persistent directory), Valkey (`VALKEY_ADDRESSES`; atomic Lua scripts, global limits and quotas,
+  standalone or cluster, TLS and credentials, no Sentinel) and memory (explicit opt-in). `PACKAGE_BATCH_STORE=auto` picks Valkey
+  when configured, otherwise the filesystem. With Valkey down only the batch endpoints answer `503`.
+- Environment variables, all validated at startup (see Configuration): `INTERNAL_PORT`, `INTERNAL_HOST`, `TRUST_PROXY`,
+  `HTTP_CONNECTION_TIMEOUT_MS`, `HTTP_HEADERS_TIMEOUT_MS`, `HTTP_REQUEST_TIMEOUT_MS`, `HTTP_KEEP_ALIVE_TIMEOUT_MS`,
+  `MAX_REQUESTS_PER_SOCKET`, `CORS_PACKAGING_ORIGINS`, `SHUTDOWN_DELAY_MS`, `SHUTDOWN_GRACE_MS`, the `PACKAGE_*` limits
+  (`PACKAGE_MAX_FILE_BYTES`, `_FILES_PER_REQUEST`, `_FIELD_BYTES`, `_PROCESSES`, `PACKAGE_MAX_BYTES`, `_BATCHES`,
+  `_RETAINED_BYTES`, `_CONCURRENT_UPLOADS`, `_BATCHES_PER_CLIENT`, `_UPLOADS_PER_CLIENT`, `PACKAGE_BATCH_IDLE_TTL_MS`,
+  `PACKAGE_BATCH_MAX_LIFETIME_MS`, `PACKAGE_REQUEST_TIMEOUT_MS`, `PACKAGE_RESPONSE_TIMEOUT_MS`, `PACKAGE_BATCH_STORE`,
+  `PACKAGE_BATCH_DIR`), `VALKEY_*` (including `VALKEY_PAYLOAD_TIMEOUT_MS`), `GROOVY_*`, `DEPLOY_ENV`, `APP_ROOT`,
+  `PETRIFLOW_STORAGE_DIR`, `PETRIFLOW_CACHE_FILE`. Every `*_MS` accepts at most 2147483647, `TRUST_PROXY` refuses `/0`
+  ranges and IPv6 zone ids, and relative paths are resolved against the working directory.
+- Startup warnings: `config.trust_proxy_off` (per-client quotas on, `TRUST_PROXY=false`, non-loopback `HOST`: behind an
+  ingress all clients share one quota) and `config.public_request_timeout_off`.
+- Access log blind spots covered: aborted requests (`http.request` with `aborted: true`) and requests Node rejects before
+  routing (`http.client_error`, rate limited, error code only); a 4xx on a route nobody registered is logged at `debug`.
+- Structured logging with a stable event taxonomy (`http.request`, `mcp.call`, `validation.completed`, `groovy.*`,
+  `package.*`, `batch.*`, `shutdown.*`, …), a request id on every response (`X-Request-Id`) and in every request-scoped log
+  line and error body, and a `config.effective` line at startup.
+- OpenTelemetry metrics and traces, off unless an `OTEL_*` exporter is configured (the image preloads the SDK entry point;
+  without configuration nothing is loaded): tool, validation, Groovy, packaging and batch metrics, spans for HTTP, MCP calls,
+  validation, Groovy jobs and packaging, `trace_id`/`span_id` in logs, and a Prometheus `/metrics` on the internal port.
+- `scripts/conformance.sh` (container hardening conformance), `scripts/load.mjs` and `scripts/capacity.mjs` (load and capacity
+  measurement), an abuse suite (`test/abuse`, run by hand, not in CI) and a CI assertion that Groovy,
+  Valkey, telemetry, hardening and end-to-end tests were not skipped. The test suite runs in two Vitest projects: `unit`, and
+  `heavy`, whose server and JVM files run one at a time. The release bundle's README takes the Groovy version from the
+  Dockerfile.
+- Documentation: deployment contract, scaling, observability and capacity guides; complete configuration reference. A test
+  checks the metric tables and alert queries of the observability guide against a scrape of the built server.
 
 ### Changed
 
-- The stripped `ActionDelegate` is compiled once when the Groovy daemon starts instead of for every action, about 4.8
+- **Probes moved.** `GET /health` and the new `GET /ready` answer on the internal port (9090) only; on the public port they
+  are `404`. Update health checks, Docker `HEALTHCHECK`s and Kubernetes probes. Publish port 9090 to localhost or the
+  orchestrator only, never to the internet.
+- **Admin endpoint.** `POST /admin/petriflow/sync` exists only when `PETRIFLOW_MODE=REMOTE` and only on the internal port. In
+  `LOCAL` mode there is no such route (`404`; it was `409`).
+- Packaging status codes: `429` (with `Retry-After`) when a client exceeds its upload or batch quota, `408` when an upload
+  takes longer than `PACKAGE_REQUEST_TIMEOUT_MS` (default 5 min), `400` for a malformed multipart body, `503` with
+  `Retry-After` for capacity, validator and storage problems. Batches are no longer in memory only: the default store is the
+  filesystem, so a batch survives a restart when `/app/batches` is persistent, and several instances can share batches through
+  Valkey. A batch expires 30 min after its last upload and at the latest 2 h after creation.
+- The MCP validators answer `validator busy/unavailable, retry later` as an error result instead of leaking internal errors
+  when the Groovy pool is busy, timed out or unavailable; packaging with `validate=true` answers `503` (never "invalid").
+  Limit violations inside a process are reported as `action-validation` error issues naming the variable.
+- Error bodies of Fastify-level errors are now `{status, error, requestId}`; 5xx bodies are generic.
+- Logging: JSON lines have a text `level`, ISO `time`, `service.name`, `service.version`, optional `deployment.environment`
+  and `host.name`, and an `event` field; the old free-text lines were replaced by events and one `http.request` line per
+  request (probes excluded). Fastify's own request lines are off. Update log parsers and alerts that matched message text.
+- CORS statement corrected: `/mcp` has always answered `Access-Control-Allow-Origin: *` (sent by xmcp); the packaging
+  endpoints send CORS headers only for origins listed in `CORS_PACKAGING_ORIGINS`.
+- Container: runs as uid 1000 under `tini` with ports 3000 and 9090 exposed and `INTERNAL_HOST=0.0.0.0`; `/app/batches` is a new
+  writable path and `/app/storage` must be writable (mount it explicitly: the image's `VOLUME` is writable even with a
+  read-only root). `PETRIFLOW_CACHE_FILE` points into `/app/storage` so `REMOTE` mode works with a read-only root; the JVMs run
+  with `-XX:-UsePerfData`, so `/tmp` need not be writable. The orchestrator's termination grace period must exceed
+  `SHUTDOWN_DELAY_MS + SHUTDOWN_GRACE_MS` plus a few seconds. Release smoke tests probe `:9090/ready`.
+- Build without bundling: `pnpm build` is now `xmcp build && tsc -p tsconfig.build.json` and the server starts with
+  `node --enable-source-maps dist/ts/index.js`. esbuild and `build.mjs` are removed. Assets (`src/groovy`, `src/public`,
+  `src/petriflow/snapshot`) are read in place, the container and the release tarball mirror the repository layout under
+  `/app`, and `storage/` and `cache.json` are resolved from the app root (override with `PETRIFLOW_STORAGE_DIR`,
+  `PETRIFLOW_CACHE_FILE`, `APP_ROOT`).
+- All environment variables are read and validated once at startup; an invalid value (for example `PORT=abc`) stops the
+  server with exit code 1 and one error that lists every problem and nothing else (no stack trace). An unusable storage
+  directory also stops startup with one `app.start_failed` line carrying the errno `code`. `config.effective` no longer prints
+  `GROOVY_JAVA_OPTS` (only its length).
+- **Image: `JAVA_HOME` is set** (`/usr/lib/jvm/default-jvm`) because the Groovy launcher cannot find a JRE-only install
+  without it. A custom image or deployment that clears or overrides it must keep it pointing at the JRE.
+- **Telemetry defaults.** `OTEL_PROPAGATORS` defaults to `none` (set `tracecontext` to continue a caller's trace behind a
+  trusted ingress) and `OTEL_NODE_RESOURCE_DETECTORS` to `serviceinstance,env` (set `host`, `process` or `all` to export machine
+  id, OS user and command line again). Metric units and alert queries in the observability guide now match the exported
+  names (`http_server_request_duration` in seconds, `mcp_tool_duration` in milliseconds; no unit suffix; series appear on
+  first use). The event-loop gauge reads 0 on an idle process and starts at the first collection.
+- Valkey: payload-carrying commands (adding processes, creating a batch with a manifest, reading a process) use a second
+  connection with the longer `VALKEY_PAYLOAD_TIMEOUT_MS` (15 s) instead of the 500 ms request timeout; a timeout there is
+  settled by looking at the batch. Each instance opens two connections.
+- Packaging: `complete` builds the ZIP in memory (not flat in memory use) and answers `503` instead of a short archive if a
+  store lost data (`batch.content_mismatch`); XML-illegal control characters in manifest fields are refused with `400`;
+  upload slots now count until the response was read.
+- Packaging limits are configurable (`PACKAGE_*`) with unchanged defaults: 5 MiB per file, 100 files per request, 16 KiB per
+  field, 100 processes and 50 MiB per application, 10 open batches, 200 MiB retained, 3 concurrent uploads.
+- `LOCAL` startup replaces a stored copy of the snapshot's version with the snapshot files.
+- The stripped `ActionDelegate` is compiled once when a Groovy daemon starts instead of for every action, about 4.8
   times faster on the bundled examples with identical results.
-- Removed the unused `@xmldom/xmldom` dependency, unused storage helpers (`FileType`, `read`, `write`, `delete`),
-  three duplicate release path checks (`StorageService` is the one guard), the `utils` and `schema.service` wrappers,
-  and dead XSD severity logic.
+- CI runs with Java and Groovy and a Valkey service container, so the security regression tests and the Valkey tests run
+  instead of skipping; runtime tarball README updated.
+
+### Fixed
+
+- Instances that start at the same time on one shared `/app/storage` volume no longer race when installing the LOCAL snapshot: an identical stored copy is left alone (SHA-256 marker) and losing the install race to the same content is not an error.
+- Action validation no longer hangs forever when `groovy` is not installed (the failed start is reported, the server stays
+  not ready, and the start is retried on the next request), and no longer freezes the whole server on a long action: the
+  field-reference regexes were quadratic on long words.
+- A request the Groovy daemon does not answer within the job timeout restarts only that daemon; a deeply nested action
+  (`StackOverflowError`) is reported as an error instead of killing the daemon and failing every queued request. Multi-byte
+  characters split across output chunks are decoded correctly, and a write error on the daemon's stdin no longer crashes
+  the server.
+- Packaging no longer blocks the server while zipping and parsing: the ZIP is built in 1 MiB steps with a turn for other
+  requests in between, uploaded files are parsed one per turn, and batch files are read from disk in 2 MiB chunks.
+- A malformed multipart body (wrong boundary, body cut short) answers `400` instead of `500`.
+- Concurrent batch create, delete and complete no longer make a create answer `404`, and an unwritable batch directory is
+  reported as `503` with a log event (and a failing `/ready`) instead of a misleading `404`.
+- A damaged `cache.json` is ignored instead of stopping startup, and the cache file is written atomically.
+- Shutdown no longer waits for idle keep-alive connections, and a fatal error during the shutdown delay can no longer be
+  revived by the delay timer.
+- The filesystem store enforces its global limits (open batches, per-client quota, retained bytes) exactly inside one process
+  (parallel adds to different batches could exceed `PACKAGE_MAX_RETAINED_BYTES`) and no longer leaves temporary files after a
+  failed write (for example disk full).
+- Store failures (Valkey or disk) are logged once when they start and once on recovery instead of once per request, scrape or
+  sweep tick, and never include batch ids or paths.
+- The Groovy pool no longer fails the queued jobs of a daemon that died or timed out, becomes ready again by itself after
+  failed starts (background restarts with backoff), and a closed pool stays closed.
+- Per-client quotas can no longer be multiplied by rotating through the addresses of one IPv6 `/64` or through the
+  IPv4-mapped spelling of an IPv4 address.
+- A relative `PACKAGE_BATCH_DIR`, `PETRIFLOW_STORAGE_DIR` or `PETRIFLOW_CACHE_FILE` is resolved against the working directory
+  (the storage path guard compared unresolved paths).
+
+### Removed
+
+- esbuild, `build.mjs` and the bundled build output.
+- The public `/health` endpoint (moved to the internal port) and the `409` answer of the sync endpoint in `LOCAL` mode.
+- The unused `@xmldom/xmldom` dependency, unused storage helpers (`FileType`, `read`, `write`, `delete`), three duplicate
+  release path checks (`StorageService` is the one guard), the `utils` and `schema.service` wrappers, dead XSD severity
+  logic, and the free-text log lines replaced by events.
 
 ## [1.1.2] - 2026-11-20
 

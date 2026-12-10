@@ -4,7 +4,7 @@ import os from "node:os";
 import net from "node:net";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
-import {expect, test} from "vitest";
+import {afterAll, expect, test} from "vitest";
 
 interface JsonRpcResponse {
   result?: {
@@ -52,7 +52,7 @@ function postRpc(url: string, payload: Record<string, unknown>, sessionId?: stri
 }
 
 async function waitForHealth(url: string, child: ChildProcess, output: () => string): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt++) {
+  for (let attempt = 0; attempt < 300; attempt++) {
     if (child.exitCode !== null) throw new Error(`MCP server exited early: ${output()}`);
     try {
       const response = await fetch(`${url}/health`);
@@ -66,20 +66,28 @@ async function waitForHealth(url: string, child: ChildProcess, output: () => str
 }
 
 const serverPath = process.env.PETRIFLOW_TEST_SERVER_PATH;
+// The readiness probe writes into PACKAGE_BATCH_DIR; the default (shared os.tmpdir()/petriflow-batches) belongs to whoever ran first.
+let batchRootDir: string | undefined;
+// Created on first use: a file whose tests are all skipped must not leave a directory behind (afterAll does not run for it).
+const batchRoot = () => (batchRootDir ??= mkdtempSync(path.join(os.tmpdir(), "petriflow-singleton-")));
+afterAll(() => { if (batchRootDir) rmSync(batchRootDir, {recursive: true, force: true}); });
 const hasGroovy = spawnSync("groovy", ["--version"]).status === 0;
 
 /** Starts the built server on a free port and stops it afterwards. */
 async function withServer(run: (baseUrl: string) => Promise<void>): Promise<void> {
   const port = await getFreePort();
+  const internalPort = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [path.resolve(serverPath!)], {
     env: {
       ...process.env,
       HOST: "127.0.0.1",
       PORT: String(port),
+      INTERNAL_HOST: "127.0.0.1",
+      INTERNAL_PORT: String(internalPort),
       PETRIFLOW_MODE: "LOCAL",
       LOG_LEVEL: "silent",
-      NODE_PATH: [process.env.NODE_PATH, path.join(process.cwd(), "node_modules")].filter(Boolean).join(path.delimiter),
+      PACKAGE_BATCH_DIR: path.join(batchRoot(), "batches"),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -88,7 +96,7 @@ async function withServer(run: (baseUrl: string) => Promise<void>): Promise<void
   child.stderr?.on("data", (chunk) => { output += chunk.toString(); });
 
   try {
-    await waitForHealth(baseUrl, child, () => output);
+    await waitForHealth(`http://127.0.0.1:${internalPort}`, child, () => output);
     await run(baseUrl);
   } finally {
     child.kill("SIGTERM");
@@ -128,9 +136,9 @@ function packageBody(processXml: string, extraFields: Record<string, string> = {
 }
 
 test.skipIf(!serverPath)(
-  "serves the LOCAL version through the bundled XMCP adapter after startup",
+  "serves the LOCAL version through the built XMCP adapter after startup",
   async () => {
-    const manifestPath = path.join(path.dirname(path.resolve(serverPath!)), "petriflow", "snapshot", "manifest.json");
+    const manifestPath = path.join(process.cwd(), "src", "petriflow", "snapshot", "manifest.json");
     const {version} = JSON.parse(readFileSync(manifestPath, "utf8")) as {version: string};
 
     await withServer(async (baseUrl) => {
@@ -141,7 +149,7 @@ test.skipIf(!serverPath)(
       ]);
 
       const syncResponse = await fetch(`${baseUrl}/admin/petriflow/sync`, {method: "POST"});
-      expect(syncResponse.status).toBe(409);
+      expect(syncResponse.status).toBe(404);
     });
   },
 );
@@ -178,7 +186,7 @@ test.skipIf(!serverPath || !hasGroovy)(
 );
 
 test.skipIf(!serverPath)(
-  "validates with version latest and packages a real zip through the bundled server",
+  "validates with version latest and packages a real zip through the built server",
   async () => {
     await withServer(async (baseUrl) => {
       const xml = `<document><id>app/ok</id><version>1.0.0</version><initials>O</initials><title>O</title></document>`;

@@ -15,6 +15,10 @@
 **Operating**
 
 - [Deployment](operations/deployment.md)
+- [Deployment contract](operations/deployment-contract.md)
+- [Scaling](operations/scaling.md)
+- [Observability](operations/observability.md)
+- [Capacity](operations/capacity.md)
 - [Synchronization](operations/synchronization.md)
 - [Application packaging](operations/application-packaging.md)
 - [Releases](operations/releases.md)

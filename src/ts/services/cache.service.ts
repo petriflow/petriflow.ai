@@ -2,9 +2,9 @@ import path from "node:path";
 import * as fs from "node:fs";
 import {getLogger} from "./logger.service";
 import {getSingleton} from "./singleton-registry.service";
+import {paths} from "./paths";
 
-
-const DATA_CACHE = path.join(__dirname, "cache.json");
+const DATA_CACHE = paths.cacheFile;
 
 /**
  * Service that provides a simple persistent key-value cache backed by a file on disk.
@@ -26,7 +26,7 @@ export class CacheService {
     } catch (error) {
       // A missing file is the normal first start; anything else is a damaged file and is dropped.
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        getLogger().warn({err: error, file: this.cacheFile}, "Ignoring unreadable cache file");
+        getLogger().warn({event: "cache.unreadable", err: error, file: this.cacheFile}, "Ignoring unreadable cache file");
       }
     }
   }

@@ -5,6 +5,10 @@ import org.codehaus.groovy.ast.AnnotatedNode
 import org.codehaus.groovy.ast.ClassCodeVisitorSupport
 import org.codehaus.groovy.ast.ClassNode
 import org.codehaus.groovy.ast.expr.ClosureExpression
+import org.codehaus.groovy.ast.expr.ConstantExpression
+import org.codehaus.groovy.ast.expr.ListExpression
+import org.codehaus.groovy.ast.expr.MethodCallExpression
+import org.codehaus.groovy.ast.expr.StaticMethodCallExpression
 import org.codehaus.groovy.ast.stmt.CatchStatement
 import org.codehaus.groovy.ast.stmt.ForStatement
 import org.codehaus.groovy.control.CompilationUnit
@@ -65,6 +69,11 @@ def slurper = new JsonSlurper()
 def reader = new BufferedReader(new InputStreamReader(System.in))
 def writer = new BufferedWriter(new OutputStreamWriter(System.out))
 
+// Tells the Node side that initialization is over, so its per-request timeout does not include the cold start.
+writer.write(JsonOutput.toJson([ready: true]))
+writer.newLine()
+writer.flush()
+
 String line
 while ((line = reader.readLine()) != null) {
     if (line.trim().isEmpty()) {
@@ -119,6 +128,21 @@ int actionLineOffset(List functions) {
     return ACTION_BASE_LINE_OFFSET + functions.size() + 1
 }
 
+// Calls that the groovy-macro, groovy-astbuilder and groovy-ginq global transformations pick up by name. They re-extract
+// and re-parse source text at compile time (a non-BMP character on the line even crashes the compiler: "BUG! exception
+// in phase 'conversion'"), a path the annotation guard cannot see, and no Petriflow action uses them.
+@Field Set<String> FORBIDDEN_CALLS = ["macro", "buildFromCode", "buildFromString", "buildFromSpec", "GQ", "GQL"] as Set
+
+// The one annotation the wrapper puts on its own class, exactly as wrap() and functionWrap() write it.
+boolean isWrapperAnnotation(annotation) {
+    if (!(annotation.classNode.name in ["CompileStatic", "groovy.transform.CompileStatic"])) return false
+    def members = annotation.members
+    def extensions = members.extensions
+    return members.size() == 1 && extensions instanceof ListExpression && extensions.expressions.size() == 1 &&
+            extensions.expressions[0] instanceof ConstantExpression &&
+            extensions.expressions[0].value == "DynamicTypeCheckingExtension"
+}
+
 // Compiling runs code: an annotation can name an AST transformation (@ASTTest, @Grab, ...)
 // that executes while the compiler works, before any compile error is reported. So the
 // source is only parsed first (SourceUnit.parse/convert build the AST and run no
@@ -138,9 +162,9 @@ def forbiddenAnnotations(String wrapped, int lineOffset) {
     def issues = []
     def reject = { AnnotatedNode node, ClassNode owner ->
         node.annotations.each { annotation ->
-            // Names are not resolved yet, so the wrapper's annotation still has its short name.
-            boolean wrapper = node.is(owner) && owner.name == "ActionScript" &&
-                    annotation.classNode.name in ["CompileStatic", "groovy.transform.CompileStatic"]
+            // Names are not resolved yet, so the wrapper's annotation still has its short name. Name and members must
+            // both match: a class the user declares as ActionScript must not borrow the exemption.
+            boolean wrapper = node.is(owner) && owner.name == "ActionScript" && isWrapperAnnotation(annotation)
             if (!wrapper) {
                 issues << [rule: "compile", severity: "error",
                            line: Math.max(annotation.lineNumber - lineOffset, 1), column: annotation.columnNumber,
@@ -176,6 +200,26 @@ def forbiddenAnnotations(String wrapped, int lineOffset) {
             void visitForLoop(ForStatement statement) {
                 visitAnnotations(statement.variable)
                 super.visitForLoop(statement)
+            }
+
+            @Override
+            void visitMethodCallExpression(MethodCallExpression call) {
+                rejectCall(call.methodAsString, call)
+                super.visitMethodCallExpression(call)
+            }
+
+            @Override
+            void visitStaticMethodCallExpression(StaticMethodCallExpression call) {
+                rejectCall(call.method, call)
+                super.visitStaticMethodCallExpression(call)
+            }
+
+            private void rejectCall(String name, expression) {
+                if (name in FORBIDDEN_CALLS) {
+                    issues << [rule: "compile", severity: "error",
+                               line: Math.max(expression.lineNumber - lineOffset, 1), column: expression.columnNumber,
+                               message: "Calling ${name} is not allowed in Petriflow actions".toString()]
+                }
             }
 
             @Override

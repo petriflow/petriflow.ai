@@ -16,6 +16,17 @@ jobs:
   release:
     name: Verify and publish release
     runs-on: ubuntu-latest
+    services:
+      # Shared batch store for the Valkey tests; they skip themselves when VALKEY_ADDRESSES is unset.
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
     steps:
@@ -36,6 +47,9 @@ jobs:
           node-version: 26
           cache: pnpm
 
+      - name: Set up Java and Groovy
+        uses: ./.github/actions/setup-groovy
+
       - name: Install native build prerequisites
         run: |
           sudo apt-get update
@@ -51,7 +65,15 @@ jobs:
         run: pnpm typecheck
 
       - name: Test
-        run: pnpm test
+        env:
+          PETRIFLOW_TEST_SERVER_PATH: dist/ts/index.js
+          VALKEY_ADDRESSES: 127.0.0.1:6379
+        run: pnpm test --exclude "test/abuse/**" --reporter=default --reporter=json --outputFile.json=vitest-report.json
+
+      # The security regression tests (Groovy), the Valkey tests and the end-to-end tests skip themselves when their
+      # tool is missing; a green run that skipped them proves nothing.
+      - name: Assert Groovy, Valkey and integration tests ran
+        run: node scripts/ci-assert-no-skips.mjs vitest-report.json
 
       - name: Validate release tag and Docker Hub image
         id: release
@@ -92,11 +114,13 @@ jobs:
 
           docker run --detach --name "$CONTAINER_NAME" \
             --publish 127.0.0.1:3000:3000 \
+            --publish 127.0.0.1:9090:9090 \
             "${DOCKERHUB_IMAGE}:${IMAGE_TAG}"
 
           healthy=false
           for attempt in {1..30}; do
-            if curl --fail --silent http://127.0.0.1:3000/health; then
+            # /ready is served on the internal port and waits for the Groovy daemon warm-up.
+            if curl --fail --silent http://127.0.0.1:9090/ready; then
               healthy=true
               break
             fi
@@ -129,14 +153,17 @@ jobs:
 
           This bundle contains the built application and production Node.js dependencies.
           It targets Node.js 26 on Alpine Linux (musl), with libxml2 available at runtime.
-          Action validation additionally requires Java 21 and Groovy 5.0.5 on PATH.
+          Action validation additionally requires Java 21 and Groovy @GROOVY_VERSION@ on PATH.
 
           Run from this directory with:
-            node --enable-source-maps server.cjs
+            node --enable-source-maps dist/ts/index.js
 
           Configure HOST, PORT, and PETRIFLOW_MODE as needed. LOCAL is the default and uses
           the bundled snapshot; REMOTE mode synchronizes Petriflow releases from GitHub.
           BUNDLE_README
+          # The pinned version lives only in the Dockerfile; read it from there so the README cannot drift.
+          GROOVY_VERSION="$(sed -n 's/^ARG GROOVY_VERSION=//p' Dockerfile)"
+          sed -i "s/@GROOVY_VERSION@/${GROOVY_VERSION}/" "$BUNDLE_DIR/README.txt"
 
           tar --create --gzip --file "$BUNDLE_FILE" --directory "$BUNDLE_DIR" .
           echo "bundle_file=${BUNDLE_FILE}" >> "$GITHUB_OUTPUT"

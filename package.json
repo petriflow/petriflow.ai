@@ -17,15 +17,28 @@
     "node": "^26.0.0"
   },
   "scripts": {
-    "build": "xmcp build && node build.mjs",
-    "start": "node dist/server.cjs",
+    "build": "xmcp build && tsc -p tsconfig.build.json",
+    "start": "node --enable-source-maps dist/ts/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "dev": "pnpm build && pnpm start"
   },
   "dependencies": {
     "@fastify/multipart": "^10.1.7",
+    "@fastify/otel": "^1.0.2",
     "@fastify/static": "^10.1.4",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-metrics-otlp-http": "^0.302.0",
+    "@opentelemetry/exporter-prometheus": "^0.302.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
+    "@opentelemetry/instrumentation-http": "^0.302.0",
+    "@opentelemetry/instrumentation-pino": "^0.72.1",
+    "@opentelemetry/instrumentation-undici": "^0.36.1",
+    "@opentelemetry/resources": "^3.1.2",
+    "@opentelemetry/sdk-metrics": "^3.1.2",
+    "@opentelemetry/sdk-node": "^0.302.0",
+    "@opentelemetry/semantic-conventions": "^1.45.0",
+    "@valkey/valkey-glide": "^2.6.0",
     "fastify": "^5.12.5",
     "fflate": "^0.8.3",
     "libxmljs5": "^1.4.0",
@@ -37,10 +50,12 @@
     "@types/node": "^26.6.2",
     "@types/semver": "^7.8.0",
     "@xmcp-dev/compiler": "^1.6.0",
-    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3",
     "xmcp": "^1.6.0"
   },
-  "packageManager": "pnpm@12.16.1"
+  "packageManager": "pnpm@12.16.1",
+  "imports": {
+    "#xmcp/adapter": "./.xmcp/adapter/index.js"
+  }
 }
