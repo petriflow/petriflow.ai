@@ -2,7 +2,7 @@ import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import {expect, test, vi} from "vitest";
-import {CacheService} from "../../src/ts/services/cache.service";
+import {CacheService} from "../../src/ts/services/petriflow/cache.service";
 
 function withCache(run: (cacheFile: string) => void): void {
   const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-cache-"));
@@ -39,16 +39,13 @@ test("persists values across instances and removes deleted keys", () => {
     const reopened = new CacheService(cacheFile);
     expect(reopened.get("versions")).toEqual(["1.2.3"]);
     expect(reopened.status()).toEqual({dataCount: 2, dataKeys: ["versions", "latestVersion"]});
-
-    reopened.delete("versions");
-    expect(new CacheService(cacheFile).status()).toEqual({dataCount: 1, dataKeys: ["latestVersion"]});
   });
 });
 
 test("shares the default cache across module reloads", async () => {
-  const first = (await import("../../src/ts/services/cache.service")).default;
+  const first = (await import("../../src/ts/services/petriflow/cache.service")).default;
   vi.resetModules();
-  const reloaded = (await import("../../src/ts/services/cache.service")).default;
+  const reloaded = (await import("../../src/ts/services/petriflow/cache.service")).default;
 
   expect(reloaded).toBe(first);
 });
@@ -69,9 +66,8 @@ test("writes the cache file through a temporary file so a crash cannot leave hal
     const cache = new CacheService(cacheFile);
     cache.set("a", 1);
     cache.set("b", 2);
-    cache.delete("a");
 
-    expect(JSON.parse(readFileSync(cacheFile, "utf-8"))).toEqual({b: 2});
+    expect(JSON.parse(readFileSync(cacheFile, "utf-8"))).toEqual({a: 1, b: 2});
     expect(readdirSync(path.dirname(cacheFile))).toEqual(["cache.json"]);
   });
 });

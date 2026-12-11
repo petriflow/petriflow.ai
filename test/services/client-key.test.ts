@@ -1,5 +1,5 @@
 import {expect, test} from "vitest";
-import {clientKeyOf} from "../../src/ts/services/client-key";
+import {clientKeyOf} from "../../src/ts/services/packaging/client-key";
 
 test("IPv4 stays as it is", () => {
   expect(clientKeyOf("1.2.3.4")).toBe("1.2.3.4");

@@ -3,11 +3,11 @@ import {beforeEach, expect, test, vi} from "vitest";
 
 const {getSchemaXsd} = vi.hoisted(() => ({getSchemaXsd: vi.fn()}));
 
-vi.mock("../../src/ts/services/petriflow-data.service", () => ({default: {getSchemaXsd}}));
+vi.mock("../../src/ts/services/petriflow/petriflow-data.service", () => ({default: {getSchemaXsd}}));
 
-import {ValidationService, type ValidationContext} from "../../src/ts/services/validation.service";
-import {GroovyBudget} from "../../src/ts/services/groovy-budget";
-import {abortError, ValidationUnavailableError} from "../../src/ts/services/validation-errors";
+import {ValidationService, type ValidationContext} from "../../src/ts/services/validation/validation.service";
+import {GroovyBudget} from "../../src/ts/services/validation/groovy-budget";
+import {abortError, ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
 
 const schema = `
   <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
@@ -123,13 +123,13 @@ test("passes source, abort signal and Groovy budget through to semantic rules", 
 });
 
 test("shares registered rules across default validation service module reloads", async () => {
-  const firstModule = await import("../../src/ts/services/validation.service");
+  const firstModule = await import("../../src/ts/services/validation/validation.service");
   const first = firstModule.default;
   const ruleName = `registry-${randomUUID()}`;
   first.registerRule({name: ruleName, description: "registry test", validate: () => []});
 
   vi.resetModules();
-  const reloadedModule = await import("../../src/ts/services/validation.service");
+  const reloadedModule = await import("../../src/ts/services/validation/validation.service");
 
   expect(reloadedModule.default).toBe(first);
   expect(reloadedModule.default.rules().map(({name}) => name)).toContain(ruleName);
@@ -205,4 +205,35 @@ test("M4: a valid result with only a few warnings is untouched", async () => {
   service.registerRule({name: "warn", description: "d", validate: () => [{rule: "warn", severity: "warning", message: "w"}]});
   const result = await service.validate("<document/>", "1.2.3");
   expect(result).toEqual({valid: true, issues: [{rule: "warn", severity: "warning", message: "w"}]});
+});
+
+test("a document over the size limit is refused here too, whoever called: the tool counts characters, not bytes", async () => {
+  const service = new ValidationService();
+  const rule = vi.fn(() => []);
+  service.registerRule({name: "r", description: "r", validate: rule});
+  // 600 000 characters of 2 bytes each: under the tool's 1 048 576-character limit, over 1 MiB in bytes.
+  const xml = `<document><!--${"é".repeat(600_000)}--></document>`;
+  const result = await service.validate(xml, "1.2.3");
+  expect(result.valid).toBe(false);
+  expect(result.issues).toEqual([expect.objectContaining({rule: "xml", severity: "error", message: expect.stringContaining("1 MiB")})]);
+  expect(rule).not.toHaveBeenCalled();
+  expect(getSchemaXsd).not.toHaveBeenCalled();
+});
+
+test("the event loop gets a turn between rules, so one big document cannot starve other requests", async () => {
+  const service = new ValidationService();
+  const seen: string[] = [];
+  let turnTaken = false;
+  setImmediate(() => { turnTaken = true; });
+  service.registerRules([
+    {name: "first", description: "sync", validate: () => { seen.push(`first:${turnTaken}`); return []; }},
+    {name: "second", description: "sync", validate: () => { seen.push(`second:${turnTaken}`); return []; }},
+  ]);
+
+  await service.validate("<document/>", "1.2.3");
+
+  // Rules that return synchronously used to be awaited in one go, with no turn for the event loop at all: a timer callback
+  // queued before the run has to have fired by the time the second rule starts.
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).toBe("second:true");
 });

@@ -35,7 +35,7 @@ starts, so each request compiles only its own wrapper.
 
 ### 1. Field-reference normalization (Node side)
 
-The Node service (`src/ts/services/action-validation.service.ts`) rewrites
+The Node service (`src/ts/services/validation/action-validation.service.ts`) rewrites
 Petriflow field/transition references into typed local declarations before
 sending the code to the daemon:
 
@@ -108,7 +108,7 @@ compiler runs only when nothing was rejected.
 
 The Node side refuses, before dispatch, code nested more than 128 levels deep (brackets, blocks, generic type arguments,
 `"${"` templates) as an ordinary error issue: such input costs the parser 8 to 15 s and then an `OutOfMemoryError` that
-kills the daemon (`src/ts/services/groovy-nesting.ts`).
+kills the daemon (`src/ts/services/validation/groovy-nesting.ts`).
 
 `test/services/action-validation.groovy.guard.test.ts` adds the `macro`/AstBuilder/GQ calls (including the non-BMP
 crash case), the exact-wrapper rule, annotations on catch parameters and casts, and hostile function names and bodies
@@ -159,7 +159,7 @@ properties (`value`, `stringId`, `importId`, …) and a `getAt` method so that
 
 ## Daemon pool and limits
 
-`src/ts/services/action-validation.service.ts` runs `GROOVY_POOL_SIZE` (default 2) daemons, each roughly 250-400 MB
+`src/ts/services/validation/action-validation.service.ts` runs `GROOVY_POOL_SIZE` (default 2) daemons, each roughly 250-400 MB
 of RSS, so size the container for them.
 
 - **Start**: lazily, on the first job bound to a daemon (`warmUp()` starts all of them and compiles one trivial action on
@@ -192,7 +192,7 @@ of RSS, so size the container for them.
   daemon, every slot is raised to three failures (not ready at once).
 - **Close**: `close()` is final: later requests reject ("closed"), `warmUp()` returns at once, nothing is started and the
   backoff timers are cleared.
-- **Input budgets** (`src/ts/services/rules/action-validation.rule.ts`, before the daemon): an action or function longer
+- **Input budgets** (`src/ts/services/validation/rules/action-validation.rule.ts`, before the daemon): an action or function longer
   than `GROOVY_MAX_ACTION_CHARS`, a document with more than `GROOVY_MAX_ACTIONS_PER_DOCUMENT` actions and functions, or
   characters beyond `GROOVY_MAX_REQUEST_CHARS` (per document, and per request through a shared `GroovyBudget`) become
   error issues naming the limit; the daemon is not called for the offending item. Each action is compiled with only the

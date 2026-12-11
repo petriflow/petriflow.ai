@@ -2,11 +2,11 @@ import {chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile} f
 import os from "node:os";
 import path from "node:path";
 import {afterEach, beforeEach, expect, test, vi} from "vitest";
-import {createLogger, getLogger, setLogger} from "../../src/ts/services/logger.service";
+import {createLogger, getLogger, setLogger} from "../../src/ts/services/core/logger.service";
 import {LogCapture} from "../logging/capture";
-import {PackageError} from "../../src/ts/services/app-packaging.service";
-import {FilesystemBatchStore} from "../../src/ts/services/package-batch-filesystem.service";
-import type {PackageBatchLimits} from "../../src/ts/services/package-batch.service";
+import {PackageError} from "../../src/ts/services/packaging/app-packaging.service";
+import {FilesystemBatchStore} from "../../src/ts/services/packaging/package-batch-filesystem.service";
+import type {PackageBatchLimits} from "../../src/ts/services/packaging/package-batch.service";
 import {describePackageBatchStoreContract, processFile} from "./package-batch-store.contract";
 
 let root: string;

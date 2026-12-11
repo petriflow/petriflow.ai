@@ -8,8 +8,8 @@ vi.mock("node:child_process", async (importOriginal) => {
   return {...actual, spawn: spawnMock};
 });
 
-import {ActionValidationService} from "../../src/ts/services/action-validation.service";
-import {ValidationUnavailableError} from "../../src/ts/services/validation-errors";
+import {ActionValidationService} from "../../src/ts/services/validation/action-validation.service";
+import {ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
 
 const settle = (promise: Promise<unknown>) => promise.then(value => value, (error: Error) => error);
 const tick = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms));

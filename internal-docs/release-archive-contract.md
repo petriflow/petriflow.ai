@@ -2,8 +2,8 @@
 
 What `REMOTE` mode synchronization expects of a Petriflow release, and how an archive is validated and installed. The
 operator-facing behaviour (when it runs, the admin endpoint, storage growth) is on the public
-[Synchronization](../docs/operations/synchronization.md) page. The code is `src/ts/services/release-sync.service.ts` and
-`src/ts/services/storage.service.ts`.
+[Synchronization](../docs/operations/synchronization.md) page. The code is `src/ts/services/petriflow/release-sync.service.ts` and
+`src/ts/services/petriflow/storage.service.ts`.
 
 ## The release archive contract
 

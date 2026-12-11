@@ -8,7 +8,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   return {...actual, spawn: spawnMock};
 });
 
-import {ActionValidationService} from "../../src/ts/services/action-validation.service";
+import {ActionValidationService} from "../../src/ts/services/validation/action-validation.service";
 
 function failingSpawn() {
   spawnMock.mockImplementation(() => {

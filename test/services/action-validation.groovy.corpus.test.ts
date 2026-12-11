@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, rmSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {afterAll, beforeAll, describe, expect, test} from "vitest";
-import {ActionValidationService} from "../../src/ts/services/action-validation.service";
+import {ActionValidationService} from "../../src/ts/services/validation/action-validation.service";
 
 /**
  * Security regression corpus for compile-time code execution (plan 1.5). The Groovy compiler runs annotations that name

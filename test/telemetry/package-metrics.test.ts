@@ -2,7 +2,7 @@ import Fastify, {type FastifyInstance} from "fastify";
 import {afterEach, expect, test} from "vitest";
 import {installMetricsSdk, points} from "./metrics-harness";
 import {registerApplicationPackageRoutes} from "../../src/ts/routes/application-package.route";
-import {MemoryBatchStore} from "../../src/ts/services/package-batch.service";
+import {MemoryBatchStore} from "../../src/ts/services/packaging/package-batch.service";
 import {registerObservableMetrics} from "../../src/ts/telemetry/metrics";
 import {multipartBody, type MultipartPart} from "../routes/multipart.helper";
 

@@ -112,6 +112,16 @@ Store failures are logged **when they start (or their cause changes) and once on
 scrape or per sweep tick, so a long outage writes a handful of lines. The per-request signal is `package.rejected` with
 `reason=store` and the 503 itself.
 
+## Administration across replicas
+
+With `VALKEY_ADDRESSES` set the [admin API](operations/administration.md) is shared: `scope=cluster` changes (kill switch,
+maintenance, log level) and commands (drain, resume, restart Groovy) reach every replica from whichever replica you ask, and
+`GET /admin/cluster` lists the fleet with the state each replica has applied. It uses a handful of keys under
+`<VALKEY_KEY_PREFIX>:{petriflow}:admin:` (no `maxmemory` concern: kilobytes) and, per replica and poll interval, a few small requests (read the state, read the command log, and every heartbeat interval one report). Valkey being down never affects serving; see
+[Administration](operations/administration.md#scope-this-instance-or-the-whole-cluster). Add the admin commands to the
+ACL user of the batch store: `GET`, `SET`, `INCR`, `PEXPIRE`, `ZADD`, `ZRANGE`, `ZRANGEBYSCORE`, `ZREMRANGEBYSCORE`,
+`ZREMRANGEBYRANK`, `TIME` and the script commands (`EVALSHA`, `SCRIPT LOAD`), on the same key prefix (this list comes from reading the scripts, like the one for the batch store).
+
 ## REMOTE mode is not for replicas
 
 `PETRIFLOW_MODE=REMOTE` makes every replica download releases from GitHub at startup and write its own `cache.json` and

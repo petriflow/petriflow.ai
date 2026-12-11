@@ -91,6 +91,7 @@ Two blind spots of an `onResponse`-based log are covered separately, because the
 | `groovy.daemon.timeout` | warn | `slot`, `phase` (`job`/`start`), `timeout_ms` | A job or a start exceeded its timeout; the daemon is replaced |
 | `groovy.daemon.exit` | error | `slot`, `code`, `reason`, `was_ready` | A daemon was lost for another reason |
 | `groovy.daemon.restart` | info | `slot` | A ready daemon was replaced after a fault |
+| `groovy.daemon.recycle` | info | `slot` | A daemon was replaced on an operator's request (`POST /admin/groovy/restart`); not a fault, nothing is counted as a restart |
 | `groovy.daemon.restart_scheduled` | warn | `slot`, `failures`, `delay_ms` | A daemon failed to start; a background restart is scheduled after `min(1 s · 2^(failures−1), 30 s)`. A request that arrives sooner starts it at once |
 | `groovy.daemon.stderr` | warn/debug | `slot`, `line` (≤ 500 chars) | Daemon stderr; warn when it looks like an exception |
 | `groovy.daemon.stderr_suppressed` | warn | `slot`, `limit_per_minute` (20) | Stderr rate limit reached; one line per minute window, the rest is dropped |
@@ -115,6 +116,17 @@ Two blind spots of an `onResponse`-based log are covered separately, because the
 | `batch.dir_unwritable`, `batch.dir_writable` | error / info | `code` (errno), `err` | The readiness probe of `PACKAGE_BATCH_DIR` changed state (written once per change) |
 | `telemetry.prometheus_unavailable` | warn | – | `OTEL_METRICS_EXPORTER` names `prometheus` but the SDK did not start; `/metrics` is not served |
 | `telemetry.diag` | warn/error | `detail` (≤ 200 chars), `error_name`, `error_code`, `suppressed` | The OpenTelemetry SDK or an exporter reported a problem (collector unreachable, export timeout). At most one line per message class per minute; `suppressed` counts the lines dropped in the previous minute. Not emitted when you set `OTEL_LOG_LEVEL` (the SDK then writes its own diagnostics to the console) |
+| `admin.mode` | info | `mutating`, `cluster` | Startup: whether the admin API can change anything (`ADMIN_TOKEN` is set) and whether its control plane is shared through Valkey |
+| `admin.control_plane_error` / `admin.control_plane_recovered` | error / info | `errorClass` (no message: it can carry addresses) | The shared control plane could not reach Valkey (written once when the outage starts) / reaches it again. The last state stays in force meanwhile |
+| `admin.state_rejected` | error | – | The state stored in Valkey is not valid (shape or limits) and is ignored; once until a valid one is read |
+| `admin.command` | info | `type`, `seq` | This replica carried out a cluster command (`drain`, `resume`, `groovy_restart`) |
+| `admin.command_failed` | warn | `type`, `seq`, `errorClass` | A cluster command failed; the commands after it still run |
+| `admin.action` | info | `action`, `scope`, `outcome`, `reqId`, `count` (where it means something) | One per mutating admin call. Never carries names, references, reasons or any other input. `action` is one of `drain`, `resume`, `groovy_restart`, `batch_delete`, `batch_sweep`, `batch_purge`, `flags`, `maintenance`, `log_level`, `sync`; `outcome` one of `ok`, `invalid`, `conflict`, `error` |
+| `admin_ui.stylesheet_missing` | warn | – | Startup: the admin console is served without its generated stylesheet `app.css` (the build step was skipped); the console works but is unstyled |
+| `admin.auth_failed` | warn | `reason` (`missing`/`invalid`), `suppressed` | An `/admin` request had no or a wrong token; at most 10 lines per minute. The header value is never logged |
+| `admin.store_error` | warn | `errorClass` | An admin call could not use the batch store; the class name only, never the message |
+| `admin.log_level` | info | `level`, `reverted` | A temporary log level took effect, or the configured level came back |
+| `admin.listener_failed` | warn | `errorClass` | A listener of the admin runtime state threw; the change itself was applied |
 | `shutdown.draining` | info | `signal`, `delayMs` | `SIGTERM`/`SIGINT` received; readiness is 503 |
 | `shutdown.skip_delay` | info | `signal` | A second signal during the delay: the delay ends and the graceful drain starts at once |
 | `shutdown.closing` | info | `graceMs` | Listeners stopped; draining |
@@ -127,12 +139,12 @@ Two blind spots of an `onResponse`-based log are covered separately, because the
 **`mcp.call`** is emitted for every MCP operation that reaches the tool layer. Levels: `info` for a successful tool
 call, `debug` for other successful methods (`tools/list` and the like are noisy), `warn` for a non-ok outcome, `error`
 for a thrown error that is not an abort. Lines with a non-`ok` outcome are limited to 10 per outcome per 10 seconds (a busy validator or a flood of bad calls would otherwise write one warning per request); the first line of the next window carries `suppressed` with the number dropped. The metrics and spans still count every call. `outcome` is one of `ok`, `error`, `rejected_limits`, `busy`, `timeout`,
-`aborted`. `mcp.tool` is a registered tool name or `unknown`. A request the MCP layer rejects **before** the tool runs
+`aborted`, `disabled` (an operator switched the tool off, or validation is in maintenance). `mcp.tool` is a registered tool name or `unknown`. A request the MCP layer rejects **before** the tool runs
 (input schema violations, unknown tool names) has no `mcp.call` line, no tool metric and no span; it is visible only as an
 `http.request` line with status 200.
 
 **`package.rejected` reasons** (a closed set, also the metric label): `size`, `count`, `quota`, `busy`, `timeout`, `invalid`,
-`validation_unavailable`, `store`, `aborted`. 413 maps to `size` (or `count` for the process-count limit), 408 to `timeout`,
+`validation_unavailable`, `store`, `aborted`, `maintenance` (an operator switched packaging off, 503 with `Retry-After: 30`). 413 maps to `size` (or `count` for the process-count limit), 408 to `timeout`,
 429 to `quota`, a client disconnect (499, not delivered) to `aborted`, validator failures to `validation_unavailable`, storage
 failures to `store`, other 503s to `busy`; everything else, including a 404 for an unknown batch, is `invalid`.
 
@@ -186,12 +198,13 @@ as they appear in the scrape. No metric label carries a batch id, IP, URL, file 
 | `batches.retained.bytes` | gauge | By | – | from the store's `stats()` |
 | `package.rejected` | counter | `{request}` | `reason` | same closed set as the log event |
 | `package.bytes` | histogram | By | – | built package size; buckets 1 KiB … 50 MiB |
+| `admin.actions` | counter | `{action}` | `action`, `outcome` | admin API calls: the mutating actions of the `admin.action` event, and `action="auth"` with `outcome="denied"` for a refused token. Closed sets, no input |
 | `nodejs.eventloop.delay.p99` | gauge | ms | – | event loop lag above the 20 ms timer resolution (an idle process reads 0), p99 of the latest window; see below |
 | `process.memory.rss` | gauge | By | – | resident set size |
 | `build.info` | gauge | 1 | `version` | constant 1 |
 | `http.server.request.duration` | histogram | s | `http_request_method`, `url_scheme`, `network_protocol_version`, `http_route`, `http_response_status_code` | from the HTTP instrumentation; `http_route` is the route template, `/*` or absent for unmatched requests, unknown methods are `_OTHER` |
 
-`outcome` values: `ok`, `error`, `rejected_limits`, `busy`, `timeout`, `aborted`. If the batch store cannot answer, the two
+`outcome` values: `ok`, `error`, `rejected_limits`, `busy`, `timeout`, `aborted`, `disabled`. If the batch store cannot answer, the two
 `batches.*` gauges are skipped for that collection.
 
 **Series appear on first use.** A counter or histogram has no series until it is first recorded (`groovy_job_timeouts_total`,

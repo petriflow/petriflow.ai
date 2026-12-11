@@ -1,4 +1,4 @@
-import {getSingleton} from "../services/singleton-registry.service";
+import {getSingleton} from "../services/core/singleton-registry.service";
 
 /** The running SDK, if telemetry.ts started one; shared across module graphs so shutdown can flush it. */
 interface TelemetryHandle {

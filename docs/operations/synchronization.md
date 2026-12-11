@@ -15,7 +15,10 @@ Runs are serialized: concurrent calls share one in-flight synchronization instea
 ## The admin endpoint
 
 The route exists only when `PETRIFLOW_MODE=REMOTE` and only on the internal listener; the public port and a `LOCAL` server
-answer `404`. It is unauthenticated, so the internal port must never be reachable from untrusted networks.
+answer `404`. Without `ADMIN_TOKEN` it is unauthenticated, so the internal port must never be reachable from untrusted
+networks; with `ADMIN_TOKEN` set it needs `Authorization: Bearer <token>` like every [admin](operations/administration.md)
+route, and each call is audited (`admin.action`, action `sync`). `GET /admin/petriflow/sync/status` returns the outcome of
+the last run of this process (`{"lastRun": null}` before the first).
 
 ```bash
 curl -X POST http://localhost:9090/admin/petriflow/sync

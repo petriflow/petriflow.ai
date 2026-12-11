@@ -1,5 +1,5 @@
-import petriflowVersionService from "../../services/petriflow-version.service";
-import {getLogger} from "../../services/logger.service";
+import petriflowVersionService from "../../services/petriflow/petriflow-version.service";
+import {getLogger} from "../../services/core/logger.service";
 
 export const metadata = {
   name: "petriflow-versions",

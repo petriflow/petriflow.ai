@@ -51,6 +51,8 @@ test("allows the Valkey contract's clock tests to skip, but not the whole contra
   const clock = result("skipped", "touch slides the expiry window and ignores missing or expired batches", contract);
   const real = result("passed", "creates a batch with metadata and no processes", contract);
   expect(run(file("services/package-batch-valkey.test.ts", real, clock)).code).toBe(0);
+  const listClock = result("skipped", "list() leaves out expired batches and is ordered by creation time", contract);
+  expect(run(file("services/package-batch-valkey.test.ts", real, listClock)).code).toBe(0);
 
   const wholesale = result("skipped", "creates a batch with metadata and no processes", contract);
   const out = run(file("services/package-batch-valkey.test.ts", wholesale, clock));

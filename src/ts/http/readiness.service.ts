@@ -68,20 +68,26 @@ export function batchDirCheck(
  * Readiness for `/ready`. Valkey is deliberately not a check: a cache outage must not take `/mcp` out of rotation.
  * - started: Petriflow data initialised and the public listener is up
  * - groovy: the warm-up compile has finished and the validator reports healthy
- * - accepting: not draining for shutdown
+ * - accepting: not draining, for shutdown or by an operator
  * - extra checks added with {@link addCheck} (`batches`: the batch directory is writable)
  */
 export class Readiness {
   private started = false;
   private groovyWarm = false;
   private draining = false;
+  private adminDrain = false;
   private readonly extra = new Map<string, () => Promise<boolean>>();
 
   constructor(private readonly groovyHealth: () => {ready: boolean}) {}
 
   markStarted(): void { this.started = true; }
   markGroovyWarm(): void { this.groovyWarm = true; }
+  /** Shutdown drain: final, never undone. */
   startDraining(): void { this.draining = true; }
+  /** Operator drain (admin API): takes the instance out of rotation without stopping it; reversible. */
+  setAdminDrain(on: boolean): void { this.adminDrain = on; }
+  adminDraining(): boolean { return this.adminDrain; }
+  shuttingDown(): boolean { return this.draining; }
 
   addCheck(name: string, check: () => Promise<boolean>): void { this.extra.set(name, check); }
 
@@ -89,7 +95,7 @@ export class Readiness {
     const checks: ReadinessReport["checks"] = {
       started: this.started,
       groovy: this.groovyWarm && this.groovyHealth().ready,
-      accepting: !this.draining,
+      accepting: !this.draining && !this.adminDrain,
     };
     await Promise.all([...this.extra].map(async ([name, check]) => {
       checks[name] = await check().catch(() => false);

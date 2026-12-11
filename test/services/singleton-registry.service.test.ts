@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {expect, test, vi} from "vitest";
-import {getSingleton} from "../../src/ts/services/singleton-registry.service";
+import {getSingleton} from "../../src/ts/services/core/singleton-registry.service";
 
 test("reuses an instance and invokes its factory once per key", () => {
   const key = `test/reuse-${randomUUID()}`;
@@ -30,7 +30,7 @@ test("shares the registry after module reload", async () => {
   const first = getSingleton(key, () => ({value: "first"}));
 
   vi.resetModules();
-  const reloadedModule = await import("../../src/ts/services/singleton-registry.service");
+  const reloadedModule = await import("../../src/ts/services/core/singleton-registry.service");
   const second = reloadedModule.getSingleton(key, () => ({value: "second"}));
 
   expect(second).toBe(first);

@@ -2,14 +2,14 @@ import {readFileSync} from "node:fs";
 import path from "node:path";
 import {expect, test} from "vitest";
 import {strFromU8, unzipSync, zipSync} from "fflate";
-import {generateAppManifest} from "../../src/ts/services/app-manifest.service";
+import {generateAppManifest} from "../../src/ts/services/packaging/app-manifest.service";
 import {
   buildApplicationPackage,
   getPackageLimits,
   PackageError,
   parseManifestXml,
   parseProcessXml,
-} from "../../src/ts/services/app-packaging.service";
+} from "../../src/ts/services/packaging/app-packaging.service";
 
 async function packageErrorOfAsync(run: () => Promise<unknown>): Promise<PackageError> {
   try {

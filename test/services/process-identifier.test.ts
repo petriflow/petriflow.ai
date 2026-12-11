@@ -3,7 +3,7 @@ import {
   classifyProcessIdentifier,
   isValidSegment,
   parseProcessIdentifier,
-} from "../../src/ts/services/process-identifier";
+} from "../../src/ts/services/core/process-identifier";
 
 test("parses a scoped process identifier", () => {
   expect(parseProcessIdentifier("Objednavky/user_ASK")).toEqual({

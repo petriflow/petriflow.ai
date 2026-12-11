@@ -1,6 +1,6 @@
 import {expect, test} from "vitest";
-import {configWarnings} from "../../src/ts/services/config-warnings";
-import {loadConfig} from "../../src/ts/services/config.service";
+import {configWarnings} from "../../src/ts/services/core/config-warnings";
+import {loadConfig} from "../../src/ts/services/core/config.service";
 
 const events = (env: NodeJS.ProcessEnv) => configWarnings(loadConfig(env)).map((warning) => warning.event);
 

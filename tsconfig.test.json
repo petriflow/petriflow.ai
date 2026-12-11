@@ -4,7 +4,9 @@
     "rootDir": ".",
     "noEmit": true,
     "module": "preserve",
-    "moduleResolution": "bundler"
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "checkJs": false
   },
   "include": [
     "xmcp-env.d.ts",

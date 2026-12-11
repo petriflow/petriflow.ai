@@ -4,24 +4,31 @@ import "./telemetry/telemetry";
 // Second on purpose: validates the configuration and the storage directory before any service loads (see the file).
 import "./startup-guard";
 import {xmcpHandler} from "#xmcp/adapter";
-import cache from "./services/cache.service";
-import {getLogger, serviceVersion} from "./services/logger.service";
-import {featureFlags, knownToolNames} from "./services/feature-flags.service";
-import validationService from "./services/validation.service";
-import actionValidationService from "./services/action-validation.service";
-import {getEnabledRules, rules} from "./services/rules";
-import releaseSyncService from "./services/release-sync.service";
-import petriflowSnapshotService from "./services/petriflow-snapshot.service";
-import petriflowVersionService from "./services/petriflow-version.service";
-import {PetriflowRuntimeService} from "./services/petriflow-runtime.service";
-import {getConfig, summarizeConfig, type Config} from "./services/config.service";
-import {configWarnings} from "./services/config-warnings";
+import cache from "./services/petriflow/cache.service";
+import storage from "./services/petriflow/storage.service";
+import {installLogLevelEffect} from "./services/admin/admin-effects";
+import {getControlPlane, setControlPlane} from "./services/admin/admin-state.service";
+import {buildReport, executeCommand, type AdminDeps} from "./services/admin/admin-view.service";
+import {connectAdminBackend} from "./services/admin/admin-valkey-backend";
+import {ClusterControlPlane} from "./services/admin/cluster-control-plane.service";
+import {getPackagingHandle} from "./services/packaging/packaging-handle.service";
+import {getLogger, serviceVersion} from "./services/core/logger.service";
+import {featureFlags, knownToolNames} from "./services/core/feature-flags.service";
+import validationService from "./services/validation/validation.service";
+import actionValidationService from "./services/validation/action-validation.service";
+import {getEnabledRules, rules} from "./services/validation/rules";
+import releaseSyncService from "./services/petriflow/release-sync.service";
+import petriflowSnapshotService from "./services/petriflow/petriflow-snapshot.service";
+import petriflowVersionService from "./services/petriflow/petriflow-version.service";
+import {PetriflowRuntimeService} from "./services/petriflow/petriflow-runtime.service";
+import {getConfig, summarizeConfig, type Config} from "./services/core/config.service";
+import {configWarnings} from "./services/core/config-warnings";
 import {listenQuietly} from "./http/listen";
 import {buildPublicApp} from "./http/public-server";
 import {buildInternalApp, type InternalRoute} from "./http/internal-server";
 import {batchDirCheck, Readiness} from "./http/readiness.service";
 import {prometheusRoute} from "./telemetry/prometheus-route";
-import {registerObservableMetrics, setMetricSources} from "./telemetry/metrics";
+import {getMetricSources, registerObservableMetrics, setMetricSources} from "./telemetry/metrics";
 import {shutdownTelemetry} from "./telemetry/handle";
 import {createShutdown, installProcessHandlers} from "./http/shutdown";
 
@@ -62,8 +69,45 @@ async function main(): Promise<void> {
   if (config.packaging.batchStore === "filesystem") {
     readiness.addCheck("batches", batchDirCheck(config.packaging.batchDir, {log}));
   }
+  // The admin API: read routes always, mutating routes only with ADMIN_TOKEN (see routes/admin.route.ts).
+  // With Valkey configured the control plane is shared by every instance (cluster scope, commands, registry); without it the
+  // state lives in this process. Either way the hot paths read memory only.
+  let admin!: AdminDeps;
+  const clusterPlane = config.valkey.addresses.length > 0
+    ? new ClusterControlPlane({
+      connect: () => connectAdminBackend(config.valkey),
+      instanceId: config.admin.instanceId,
+      pollIntervalMs: config.admin.pollIntervalMs,
+      heartbeatIntervalMs: config.admin.heartbeatIntervalMs,
+      report: () => buildReport(admin),
+      onCommand: (command) => executeCommand(admin, command),
+    })
+    : undefined;
+  if (clusterPlane) setControlPlane(clusterPlane);
+  const controlPlane = getControlPlane();
+  installLogLevelEffect(controlPlane, log, {baseLevel: config.log.level});
+  log.info({event: "admin.mode", mutating: Boolean(config.admin.token), cluster: Boolean(clusterPlane)},
+    `Admin API: ${config.admin.token ? "read and mutating routes enabled" : "read-only (set ADMIN_TOKEN to enable changes)"}`
+    + (clusterPlane ? "; shared through Valkey" : ""));
+  admin = {
+    config, readiness, controlPlane,
+    groovy: actionValidationService,
+    getStore: async () => getPackagingHandle()?.getStore(),
+    peekStore: async () => getPackagingHandle()?.peekStore(),
+    sync: releaseSyncService,
+    versions: petriflowVersionService,
+    storage,
+    flags: featureFlags,
+    knownTools: knownToolNames,
+    ruleNames: () => rules.map(rule => rule.name),
+    log,
+    version: serviceVersion(),
+    instanceId: config.admin.instanceId,
+    startedAt: Date.now(),
+    uploadsActive: () => getMetricSources().uploadsActive?.() ?? 0,
+  };
   const internalApp = buildInternalApp({
-    config, readiness, syncService: releaseSyncService, logger: log, routes: internalRoutes,
+    config, readiness, syncService: releaseSyncService, admin, logger: log, routes: internalRoutes,
   });
   const shutdown = createShutdown({
     readiness,
@@ -76,6 +120,7 @@ async function main(): Promise<void> {
     })),
     closeServices: async () => {
       actionValidationService.close();
+      await clusterPlane?.close();
       await shutdownTelemetry();
     },
     exit: (code) => process.exit(code),
@@ -96,6 +141,8 @@ async function main(): Promise<void> {
     const address = await listenQuietly(publicApp, {port: config.http.port, host: config.http.host});
     await listenQuietly(internalApp, {port: config.http.internalPort, host: config.http.internalHost});
     readiness.markStarted();
+    // After the listeners are up: a slow or absent Valkey never delays startup or readiness.
+    clusterPlane?.start();
     log.info({
       event: "app.start",
       address,

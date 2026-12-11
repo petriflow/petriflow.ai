@@ -24,3 +24,5 @@ internal-docs
 test
 vitest.config.mts
 TODOs.md
+
+src/admin-ui/app.css

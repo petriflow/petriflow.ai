@@ -8,7 +8,7 @@
  */
 import {readFileSync} from "node:fs";
 import path from "node:path";
-import {findAppRoot} from "../services/paths";
+import {findAppRoot} from "../services/core/paths";
 import {metricsExporters, telemetryRequested, tracesExporters} from "./telemetry-env";
 import {telemetryHandle} from "./handle";
 

@@ -1,7 +1,7 @@
 import {spawnSync} from "node:child_process";
 import {afterEach, describe, expect, test} from "vitest";
-import {ActionValidationService} from "../../src/ts/services/action-validation.service";
-import {ValidationUnavailableError} from "../../src/ts/services/validation-errors";
+import {ActionValidationService} from "../../src/ts/services/validation/action-validation.service";
+import {ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
 
 // Real JVMs; skipped where Groovy is not installed.
 const hasGroovy = spawnSync("groovy", ["--version"]).status === 0;

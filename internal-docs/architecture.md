@@ -21,7 +21,9 @@ Startup (src/ts/index.ts, only when run as the entry point)
 Public listener (PORT 3000)               Internal listener (INTERNAL_PORT 9090)
   POST/GET /mcp   -> xmcp adapter           GET /health, GET /ready
   /applications/package* -> packaging       GET /metrics        (Prometheus exporter enabled)
-  /, /assets/*    -> landing page           POST /admin/petriflow/sync   (REMOTE only)
+  /, /assets/*    -> landing page           /admin/*  (read routes always; mutating routes only with ADMIN_TOKEN)
+                                            POST /admin/petriflow/sync, GET /admin/petriflow/sync/status   (REMOTE only)
+                                            /admin/  (the admin console page and its files, next to the admin API)
 
 MCP tool or resource call
   -> xmcp `mcp` middleware (src/middleware.ts): span, metrics, mcp.call log, cancellation signal
@@ -38,12 +40,12 @@ Shutdown (SIGTERM)
 | `src/ts/index.ts` | Wiring and startup sequence; imports the generated adapter via `#xmcp/adapter`; no side effect on import (it only runs `main()` as the entry point) |
 | `src/ts/startup-guard.ts` | Side-effect module imported right after the telemetry preload: validates the configuration and the storage directory before any service loads, so a bad deployment ends in one readable message and exit 1. Only `index.ts` imports it |
 | `src/ts/http/` | The two listeners and everything around them (see below) |
-| `src/ts/routes/` | Packaging routes (`application-package.route.ts`) and the admin sync route |
+| `src/ts/routes/` | Packaging routes (`application-package.route.ts`), the admin API (`admin.route.ts`) and the admin sync route |
 | `src/ts/tools/` | xmcp-discovered MCP tools, one file each |
 | `src/ts/resources/` | xmcp-discovered resources; directory names form the URI |
 | `src/middleware.ts` | xmcp MCP middleware; compiled into the adapter, not into `dist` |
-| `src/ts/services/` | Domain logic: config, paths, versions, storage, data, validation, Groovy pool, packaging, batch stores, logging |
-| `src/ts/services/rules/` | Semantic validation rules |
+| `src/ts/services/` | Domain logic, grouped by area: `core/` (config, paths, logging, singleton registry, shared guards), `mcp/`, `petriflow/` (catalog, storage, release sync), `validation/` (rules included), `packaging/` (batch stores), `admin/` (control plane) |
+| `src/ts/services/validation/rules/` | Semantic validation rules |
 | `src/ts/telemetry/` | OpenTelemetry preload, metrics, spans, Prometheus route |
 | `src/petriflow/snapshot/` | Checked-in Petriflow release used by `LOCAL` mode |
 | `src/groovy/` | Groovy daemon and the generated DSL stub |
@@ -56,10 +58,12 @@ Shutdown (SIGTERM)
 | File | Role |
 |---|---|
 | `public-server.ts`, `internal-server.ts` | Build the two Fastify apps. The internal app takes an extension list (`internalRoutes` in `index.ts`) where the Prometheus route is added. |
-| `readiness.service.ts` | `/ready` checks: `started`, `groovy`, `accepting`, plus the optional `batches` check (filesystem store) |
+| `readiness.service.ts` | `/ready` checks: `started`, `groovy`, `accepting` (false while shutting down **or** drained by an operator), plus the optional `batches` check (filesystem store) |
+| `admin-auth.ts` | `onRequest` hook for every path under `/admin` when `ADMIN_TOKEN` is set (bearer, SHA-256 digests compared with `timingSafeEqual`); registered before any route |
+| `admin-ui.ts` | Serves `src/admin-ui/` at `/admin/` on the internal app, one route per file (`@fastify/static` with `wildcard: false`, the Tailwind source and `*.md` ignored); registered only when the admin API is. Each of its routes carries `config.adminUi`, which is all that `admin-auth.ts` (no token needed) and `security-headers.ts` (console policy) look at; every other `/admin*` path, also a missing one, stays behind the token |
 | `shutdown.ts` | The shutdown state machine and the process signal and fatal-error handlers |
 | `request-id.ts` | `X-Request-Id`: an incoming value is trusted only if it matches `[A-Za-z0-9._-]{1,128}` |
-| `security-headers.ts` | `nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` for API responses, CSP on the landing page, cache headers for assets |
+| `security-headers.ts` | `nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` for API responses, CSP on the landing page, cache headers for assets; in admin-UI mode the strict console policy and `no-cache` for the console files |
 | `error-handler.ts` | `{status, error, requestId}` bodies; 5xx are generic and logged with the stack |
 | `access-log.ts` | One `http.request` line per request, probes excluded; `onRequestAbort` logs aborted requests; `registerClientErrorLog` logs `http.client_error` (rate limited) |
 | `listen.ts` | `listenQuietly`: `app.listen` without Fastify's unstructured "Server listening" lines (the logger's `info` is swapped for a no-op during the call); `index.ts` logs `app.start` |
@@ -99,12 +103,21 @@ Headers are set on the raw response in `onRequest`, because the xmcp adapter hij
 | `feature-flags.service` | Parses disabled rule/tool lists at startup |
 | `logger.service` | `createLogger`, the process-shared `getLogger()`, `allowLog(key, limit, windowMs)` (shared rate limiter for log lines) |
 | `singleton-registry.service` | Shared instances on `globalThis`, stable across module graphs |
+| `admin-state.service` | The control plane: `DesiredState` (runtime kill switches, maintenance, temporary log level, a generation counter), `LocalControlPlane` (in memory), `getControlPlane()`/`setControlPlane()` (a holder in the singleton registry, so the MCP middleware in the adapter graph and the main graph read the same plane). Enforcement points read it synchronously: `mcp-call.service` (tool kill switch, outcome `disabled`), `validation.service` (rules, validation maintenance), `action-validation.service` (validation maintenance), the packaging routes (packaging maintenance). It only holds shape-valid state; the route checks names and the environment floor. The seam for a shared (Valkey) implementation |
+| `cluster-control-plane.service` | `ClusterControlPlane`: the control plane when Valkey is configured. Local + shared state, poll loop (state, commands, heartbeat), compare-and-set cluster writes, `ClusterBackend` interface |
+| `admin-valkey-backend`, `admin-valkey-scripts`, `valkey-connection` | The Valkey implementation of `ClusterBackend` and its Lua scripts; the shared client connection (also used by the batch store) |
+| `admin-effects` | `installLogLevelEffect`: applies the temporary log level to the process logger and reverts it at the deadline |
+| `admin-view.service` | `AdminDeps` (everything the admin routes read or drive, injected) and the builders of the read responses; `configHash`, `capabilities` |
+| `admin-audit` | `auditAction`: one `admin.action` line and one `admin.actions` count per mutating call, never with its input |
+| `batch-fingerprint` | `batchRef`, `clientRef`: the 8-hex SHA-256 references that replace batch ids and client keys in admin output |
+| `packaging-handle.service` | How the admin API reaches the lazily created batch store: the packaging routes publish `{getStore}` when registered |
 
 ### Two module graphs
 
 The main process and the generated xmcp adapter are separate module graphs: xmcp compiles its own copy of every service
 the tools import. State must therefore be shared through the **singleton registry** (`getSingleton`), never through module
-variables: the version catalog, the logger, the Groovy pool, the request scope and the metric instruments all go through it.
+variables: the version catalog, the logger, the Groovy pool, the request scope, the control plane, the packaging handle and
+the metric instruments all go through it.
 A consequence for error handling: `instanceof ValidationUnavailableError` is false across the graphs, so code uses the
 name-based `isValidationUnavailableError()` and `isAbortError()`. The xmcp package is a dev dependency, so services never
 import `xmcp` itself.
@@ -186,3 +199,29 @@ middleware) and then `tsc -p tsconfig.build.json`, which emits CommonJS with sou
 `src/public`, `src/groovy`, and `src/petriflow/snapshot` are read in place, located by `paths.ts` (app root = the
 nearest directory with `package.json`, overridable with `APP_ROOT`). `pino` and `semver` are external in the xmcp
 bundle so the process has a single copy of each.
+
+## Admin console (`src/admin-ui/`)
+
+Served in place (the Docker image copies the folder). Stack: **Alpine.js, CSP build** and **Tailwind CSS v4**, dark only.
+
+- `index.html` is the template: Alpine directives only (`x-data="adminConsole"`, `x-text`, `x-show`, `x-for`, `x-if`, `x-model`,
+  `:attr`, `@click="method(arg)"`). The CSP build never uses `new Function`, so the page's policy stays `script-src 'self'`; the
+  price is a restricted expression language (no property assignment, arrow functions or template literals), so every decision
+  lives in the component and the template only reads and calls it.
+- `lib/console.js` is the component (`createConsole`): state, getters that prepare exactly what the page shows (rows, stats,
+  labels), polling (one request set per tick, paused while the tab is hidden, never overlapping with one queued poll when the view
+  changes, doubling delay on failure), the actions, the confirm dialog and the toasts. It is plain JS: Node tests drive it with a
+  fake api. `app.js` registers it on `alpine:init`; it comes before the Alpine script in the page and both are deferred.
+- `lib/logic.js` (formatting, convergence, drift, attention list, version matrix, backoff, error wording) and `lib/api.js` (the only
+  code that calls the server: token in `sessionStorage`, bearer header, 401 handling) are shared, tested modules.
+- `vendor/alpine.csp.min.js` is the unmodified npm build, pinned by version and SHA-256 (`vendor/ALPINE.md`, checked by the static
+  test). `tailwind.css` is the stylesheet source (theme tokens, a few component classes); `pnpm build:ui` writes `app.css`
+  (gitignored, generated by `pnpm build` and by the Docker build stage). Without `app.css` the console still works but is unstyled.
+
+Rules: text from the server is shown only through `x-text`; the template binds no `href`/`src`/`style`/`on*`; the instance list comes
+from `/admin/cluster` only; read-only mode is decided by `capabilities` from `/admin/info`. Forms never show a value the server
+would refuse (`normalizeForms`). Tests: `test/admin-ui/console.test.ts` (component behaviour), `logic.test.ts`, `api.test.ts`,
+`static.test.ts` (template and script rules, every name used by the template exists, the Alpine pin),
+`test/http/admin-ui.test.ts` (serving, policy, traversal, token exemption) and `test/integration/admin-ui.integration.test.ts` (the
+built server, including the generated stylesheet). Quirk: Alpine hides elements through `requestAnimationFrame`; in a browser panel
+that never fires it (some embedded or background views) `x-show` updates do not apply, which is an environment problem.

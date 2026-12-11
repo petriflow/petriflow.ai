@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import {expect, test, vi} from "vitest";
-import {loadConfig} from "../../src/ts/services/config.service";
+import {loadConfig} from "../../src/ts/services/core/config.service";
 
 const MiB = 1024 * 1024;
 
@@ -40,7 +40,7 @@ test("every variable has the documented default", () => {
       requestTimeoutMs: 300_000,
       responseTimeoutMs: 120_000,
       batchStore: "filesystem",
-      batchDir: path.join(os.tmpdir(), "petriflow-batches"),
+      batchDir: path.join(config.paths.storageDir, "batches"),
     },
     valkey: {
       addresses: [],
@@ -61,10 +61,35 @@ test("every variable has the documented default", () => {
       maxActionsPerDocument: 500,
       javaOpts: undefined,
     },
+    admin: {token: undefined, instanceId: expect.stringMatching(/^[A-Za-z0-9._-]{1,128}$/), pollIntervalMs: 5_000, heartbeatIntervalMs: 10_000},
     log: {level: "info"},
     paths: undefined,
   });
   expect(config.paths.storageDir).toMatch(/storage$/);
+});
+
+test("ADMIN_TOKEN is optional, needs at least 32 characters and blank means unset", () => {
+  expect(loadConfig({}).admin.token).toBeUndefined();
+  expect(loadConfig({ADMIN_TOKEN: "  "}).admin.token).toBeUndefined();
+  expect(loadConfig({ADMIN_TOKEN: "a".repeat(32)}).admin.token).toBe("a".repeat(32));
+  expect(() => loadConfig({ADMIN_TOKEN: "a".repeat(31)}))
+    .toThrow("Invalid configuration:\n - ADMIN_TOKEN must be at least 32 characters");
+});
+
+test("ADMIN_TOKEN must be printable ASCII without spaces, or it could never be sent as a bearer token", () => {
+  expect(() => loadConfig({ADMIN_TOKEN: `${"a".repeat(20)} ${"b".repeat(20)}`})).toThrow("ADMIN_TOKEN must contain only printable ASCII");
+  expect(() => loadConfig({ADMIN_TOKEN: `${"a".repeat(40)}é`})).toThrow("ADMIN_TOKEN must contain only printable ASCII");
+  expect(loadConfig({ADMIN_TOKEN: "Aa0!~-_.=+/".repeat(4)}).admin.token).toHaveLength(44);
+});
+
+test("summarizeConfig never prints the admin token, only whether it is set", async () => {
+  const {summarizeConfig} = await import("../../src/ts/services/core/config.service");
+  const token = "SECRETTOKEN".padEnd(40, "x");
+  const text = JSON.stringify(summarizeConfig(loadConfig({ADMIN_TOKEN: token})));
+  expect(text).not.toContain(token);
+  expect(text).not.toContain('"token"');
+  expect(summarizeConfig(loadConfig({ADMIN_TOKEN: token})).admin).toMatchObject({tokenConfigured: true, pollIntervalMs: 5_000, heartbeatIntervalMs: 10_000});
+  expect(summarizeConfig(loadConfig({})).admin).toMatchObject({tokenConfigured: false, pollIntervalMs: 5_000, heartbeatIntervalMs: 10_000});
 });
 
 test("overrides are read, trimmed and typed", () => {
@@ -228,7 +253,7 @@ test("getConfig reads the environment once and memoizes", async () => {
   vi.resetModules();
   vi.stubEnv("PORT", "4321");
   try {
-    const {getConfig} = await import("../../src/ts/services/config.service");
+    const {getConfig} = await import("../../src/ts/services/core/config.service");
     const first = getConfig();
     expect(first.http.port).toBe(4321);
     vi.stubEnv("PORT", "1");
@@ -240,7 +265,7 @@ test("getConfig reads the environment once and memoizes", async () => {
 });
 
 test("summarizeConfig logs the effective settings without credentials", async () => {
-  const {summarizeConfig} = await import("../../src/ts/services/config.service");
+  const {summarizeConfig} = await import("../../src/ts/services/core/config.service");
   const summary = summarizeConfig(loadConfig({
     VALKEY_ADDRESSES: "valkey.internal:6379", VALKEY_USERNAME: "USERSECRET", VALKEY_PASSWORD: "PASSSECRET", DEPLOY_ENV: "prod",
   }));
@@ -282,7 +307,7 @@ test("relative storage, cache and batch paths are resolved against the working d
 });
 
 test("summarizeConfig never prints the JVM options, only whether they are set", async () => {
-  const {summarizeConfig} = await import("../../src/ts/services/config.service");
+  const {summarizeConfig} = await import("../../src/ts/services/core/config.service");
   const text = JSON.stringify(summarizeConfig(loadConfig({GROOVY_JAVA_OPTS: "-Xmx64m -Dtoken=JAVASECRET"})));
   expect(text).not.toContain("JAVASECRET");
   expect(summarizeConfig(loadConfig({GROOVY_JAVA_OPTS: "-Xmx64m"})).groovy).toMatchObject({javaOptsLength: 7});
@@ -296,4 +321,27 @@ test("the packaging response timeout and the Valkey payload timeout are configur
   expect(config.valkey.payloadTimeoutMs).toBe(30_000);
   expect(() => loadConfig({PACKAGE_RESPONSE_TIMEOUT_MS: "0"})).toThrow(/PACKAGE_RESPONSE_TIMEOUT_MS/);
   expect(() => loadConfig({VALKEY_PAYLOAD_TIMEOUT_MS: "3000000000"})).toThrow(/VALKEY_PAYLOAD_TIMEOUT_MS/);
+});
+
+test("batches default to a folder inside the storage directory, never to a fixed name in the shared temp directory", () => {
+  const config = loadConfig({PETRIFLOW_STORAGE_DIR: "/srv/petriflow/storage"});
+  expect(config.packaging.batchDir).toBe(path.join("/srv/petriflow/storage", "batches"));
+  expect(config.packaging.batchDir.startsWith(os.tmpdir())).toBe(false);
+  expect(loadConfig({PETRIFLOW_STORAGE_DIR: "/srv/s", PACKAGE_BATCH_DIR: "/data/b"}).packaging.batchDir).toBe("/data/b");
+});
+
+test("the admin poll and heartbeat intervals are configurable, in milliseconds, with lower bounds", () => {
+  const config = loadConfig({ADMIN_POLL_INTERVAL_MS: "1000", ADMIN_HEARTBEAT_INTERVAL_MS: "2500"});
+  expect(config.admin).toMatchObject({pollIntervalMs: 1_000, heartbeatIntervalMs: 2_500});
+  expect(() => loadConfig({ADMIN_POLL_INTERVAL_MS: "499"})).toThrow("ADMIN_POLL_INTERVAL_MS must be an integer from 500 to 2147483647");
+  expect(() => loadConfig({ADMIN_HEARTBEAT_INTERVAL_MS: "999"})).toThrow("ADMIN_HEARTBEAT_INTERVAL_MS must be an integer from 1000 to 2147483647");
+  expect(() => loadConfig({ADMIN_POLL_INTERVAL_MS: "5s"})).toThrow("ADMIN_POLL_INTERVAL_MS");
+});
+
+test("the instance id is the host name unless set, and must fit the id alphabet", () => {
+  expect(loadConfig({ADMIN_INSTANCE_ID: "pod-7.zone_a"}).admin.instanceId).toBe("pod-7.zone_a");
+  expect(loadConfig({}).admin.instanceId).toMatch(/^[A-Za-z0-9._-]{1,128}$/);
+  expect(() => loadConfig({ADMIN_INSTANCE_ID: "has space"})).toThrow("ADMIN_INSTANCE_ID must be 1 to 128");
+  expect(() => loadConfig({ADMIN_INSTANCE_ID: "all"})).toThrow("ADMIN_INSTANCE_ID");
+  expect(() => loadConfig({ADMIN_INSTANCE_ID: "x".repeat(129)})).toThrow("ADMIN_INSTANCE_ID");
 });

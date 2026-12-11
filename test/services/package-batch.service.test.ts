@@ -1,6 +1,6 @@
 import {expect, test} from "vitest";
 import {describePackageBatchStoreContract} from "./package-batch-store.contract";
-import {isValidBatchId, MemoryBatchStore} from "../../src/ts/services/package-batch.service";
+import {isValidBatchId, MemoryBatchStore} from "../../src/ts/services/packaging/package-batch.service";
 
 describePackageBatchStoreContract("memory", async ({limits, now, createId}) => ({
   store: new MemoryBatchStore(limits, {now, createId}),

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="robots" content="noindex"/>
+  <meta name="color-scheme" content="dark"/>
+  <title>Petriflow MCP · Admin</title>
+  <link rel="icon" href="assets/favicon.ico" sizes="any"/>
+  <link rel="stylesheet" href="app.css"/>
+  <!-- Order matters: app.js registers the component, then Alpine (the CSP build: no eval) starts. Both are deferred. -->
+  <script type="module" src="app.js"></script>
+  <script defer src="vendor/alpine.csp.min.js"></script>
+</head>
+<body>
+<!--
+  Everything the page shows comes from lib/console.js. Rules for this file (a test enforces them): text is shown with x-text only
+  (never x-html), no attribute that loads or runs something is bound to data (href, src, style, on*), handlers are method calls,
+  and expressions stay inside what the Alpine CSP build accepts (no property assignment, no arrow functions, no template literals).
+-->
+<div x-data="adminConsole" x-cloak class="min-h-screen">
+
+  <section x-show="isLoading" class="mx-auto max-w-md px-4 py-14">
+    <p class="text-mute">Loading…</p>
+  </section>
+
+  <section x-show="isUnreachable" class="mx-auto max-w-md px-4 py-14">
+    <div class="card p-5">
+      <h2>Cannot reach the server</h2>
+      <p class="my-2 text-mute">The console could not talk to this server's admin API. Is the internal port reachable from here?</p>
+      <div class="actions"><button type="button" class="btn" data-variant="primary" @click="retry()">Try again</button></div>
+    </div>
+  </section>
+
+  <section x-show="isLogin" class="mx-auto max-w-md px-4 py-14">
+    <div class="card p-5">
+      <img src="assets/logo.png" alt="" width="40" height="40" class="mb-3 size-10"/>
+      <h2>Sign in</h2>
+      <p class="my-2 text-mute">This server asks for its admin token. It is kept in this tab only and is forgotten when you close it.</p>
+      <p class="note" data-tone="warn" x-show="loginError" x-text="loginError"></p>
+      <label class="mt-3 block text-xs text-mute">Admin token
+        <input type="password" class="field mt-1 w-full" autocomplete="off" spellcheck="false" aria-label="Admin token"
+               x-model="tokenInput" @keydown.enter="signIn()"/>
+      </label>
+      <div class="actions"><button type="button" class="btn" data-variant="primary" @click="signIn()">Sign in</button></div>
+    </div>
+  </section>
+
+  <div x-show="isReady">
+    <header class="flex flex-wrap items-center gap-2.5 border-b border-line bg-panel px-4 py-2.5">
+      <img src="assets/logo.png" alt="Petriflow" width="26" height="26" class="size-6.5"/>
+      <strong class="text-[15px]">Petriflow MCP · Admin</strong>
+      <span class="pill" x-show="versionLabel" x-text="versionLabel"></span>
+      <div class="flex-1"></div>
+      <label class="flex items-center gap-1.5 text-mute" x-show="showScope">Apply changes to
+        <select class="field py-1" aria-label="Scope of changes" x-model="scope">
+          <option value="cluster" x-text="clusterOptionLabel"></option>
+          <option value="instance">This instance only</option>
+        </select>
+      </label>
+      <span class="pill" data-tone="err" x-show="connectionLost">Connection lost</span>
+      <span class="pill" data-tone="ok" x-show="!connectionLost" x-text="updatedLabel"></span>
+      <button type="button" class="btn" x-show="hasAuth" @click="signOut()">Sign out</button>
+    </header>
+
+    <p class="note mx-4 mt-2.5" x-show="readOnly">Read-only: this server has no ADMIN_TOKEN, so nothing can be changed from here.</p>
+
+    <nav class="flex gap-0.5 overflow-x-auto border-b border-line bg-panel px-3">
+      <template x-for="item in nav" :key="item.id">
+        <button type="button" class="tab" :aria-pressed="isView(item.id)" @click="setView(item.id)" x-text="item.title"></button>
+      </template>
+    </nav>
+
+    <main class="mx-auto max-w-275 p-4">
+      <p class="text-mute" x-show="loading">Loading…</p>
+
+      <!-- Overview -->
+      <div x-show="isView('overview') &amp;&amp; !loading">
+        <template x-for="note in driftNotes">
+          <p class="note" data-tone="warn" x-text="'Drift: ' + note"></p>
+        </template>
+        <div class="mb-3 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
+          <template x-for="stat in overviewStats" :key="stat.label">
+            <div class="card">
+              <div class="card-title" x-text="stat.label"></div>
+              <div class="text-[22px] font-bold" x-text="stat.value"></div>
+              <div class="hint" x-text="stat.sub"></div>
+            </div>
+          </template>
+        </div>
+        <h3>Needs attention</h3>
+        <p class="note" x-show="attention.length === 0">Everything looks fine.</p>
+        <div class="tbl" x-show="attention.length > 0">
+          <table>
+            <thead><tr><th>Level</th><th>Instance</th><th>What</th></tr></thead>
+            <tbody>
+              <template x-for="item in attention" :key="item.key">
+                <tr>
+                  <td><span class="pill" :data-tone="item.tone" x-text="item.level"></span></td>
+                  <td class="font-mono text-xs" x-text="item.instance"></td>
+                  <td x-text="item.text"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Instances -->
+      <div x-show="isView('instances') &amp;&amp; !loading">
+        <p class="note" data-tone="warn" x-show="degraded">Valkey cannot be reached: only this instance is shown.</p>
+        <p class="hint mb-2.5" x-show="clustered">Read from the cluster registry: each instance reports itself every few seconds.</p>
+        <div class="tbl">
+          <table>
+            <thead><tr><th>Instance</th><th>Image</th><th>State</th><th>Groovy</th><th>Queue</th><th>Gen</th><th>Uptime</th><th></th></tr></thead>
+            <template x-for="row in instanceRows" :key="row.id">
+              <tbody>
+                <tr :class="row.warn ? 'bg-warnbg/50' : ''">
+                  <td class="font-mono text-xs" x-text="row.id"></td>
+                  <td x-text="row.version"></td>
+                  <td><span class="pill" :data-tone="row.stateTone" x-text="row.state"></span></td>
+                  <td x-text="row.groovy"></td>
+                  <td x-text="row.queue"></td>
+                  <td x-text="row.gen"></td>
+                  <td x-text="row.uptime"></td>
+                  <td>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button type="button" class="btn" @click="toggleDetails(row.id)" x-text="isOpen(row.id) ? 'Hide' : 'Details'"></button>
+                      <button type="button" class="btn" x-show="canWrite &amp;&amp; !row.canResume" @click="instanceAction(row.id, 'drain')">Drain</button>
+                      <button type="button" class="btn" data-variant="primary" x-show="canWrite &amp;&amp; row.canResume" @click="instanceAction(row.id, 'resume')">Resume</button>
+                      <button type="button" class="btn" x-show="canWrite" @click="instanceAction(row.id, 'restart')">Restart Groovy</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr x-show="isOpen(row.id)">
+                  <td colspan="8">
+                    <div class="flex flex-col gap-1 whitespace-normal">
+                      <div><span class="text-mute">Mode </span><span x-text="row.mode"></span><span class="text-mute">  Configuration </span><code x-text="row.config"></code></div>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-mute">Petriflow data</span>
+                        <span x-show="row.data.length === 0">none</span>
+                        <template x-for="item in row.data" :key="item.key">
+                          <span class="rounded-full bg-pillbg px-2 font-mono text-xs text-pillfg" x-text="item.text"></span>
+                        </template>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </template>
+          </table>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div x-show="isView('controls') &amp;&amp; !loading">
+        <p class="note" x-show="flagsFailed">The runtime state could not be read.</p>
+        <div x-show="!flagsFailed">
+          <p class="note" x-show="readOnly">Read-only: set ADMIN_TOKEN on the server to switch things off or on here.</p>
+          <template x-if="scopeNote">
+            <p class="note" :data-tone="scopeNote.tone" x-text="scopeNote.text"></p>
+          </template>
+          <template x-if="convergenceView">
+            <div class="card mb-3">
+              <div class="card-title" x-text="convergenceView.title"></div>
+              <progress class="meter" max="100" :value="convergenceView.percent" aria-label="Instances that have the stored state"></progress>
+              <div class="hint" x-text="convergenceView.text"></div>
+            </div>
+          </template>
+
+          <div class="card mb-3">
+            <div class="card-title">Kill switches · tools</div>
+            <template x-for="row in toolRows" :key="row.key">
+              <div class="row">
+                <span><code x-text="row.name"></code> <span class="text-mute" x-text="row.kind"></span></span>
+                <span class="flex items-center gap-2">
+                  <span class="pill" :data-tone="row.tone" x-text="row.status"></span>
+                  <button type="button" class="btn" x-show="canWrite" :disabled="row.locked" :title="row.hint"
+                          :data-variant="row.primary ? 'primary' : ''" @click="toggleFlag(row)" x-text="row.action"></button>
+                </span>
+              </div>
+            </template>
+          </div>
+
+          <div class="card mb-3">
+            <div class="card-title">Kill switches · validation rules</div>
+            <template x-for="row in ruleRows" :key="row.key">
+              <div class="row">
+                <span><code x-text="row.name"></code> <span class="text-mute" x-text="row.kind"></span></span>
+                <span class="flex items-center gap-2">
+                  <span class="pill" :data-tone="row.tone" x-text="row.status"></span>
+                  <button type="button" class="btn" x-show="canWrite" :disabled="row.locked" :title="row.hint"
+                          :data-variant="row.primary ? 'primary' : ''" @click="toggleFlag(row)" x-text="row.action"></button>
+                </span>
+              </div>
+            </template>
+            <div class="hint mt-1">A tool that is off answers calls with an error; it stays in the tool list. A rule that is off is skipped by validation.</div>
+          </div>
+
+          <div class="card mb-3">
+            <div class="card-title">Maintenance</div>
+            <p class="my-2">
+              <span class="pill" :data-tone="maintenanceView.on ? 'warn' : 'ok'" x-text="maintenanceView.on ? 'on' : 'off'"></span>
+              <span x-text="maintenanceView.text"></span>
+              <span x-show="maintenanceView.on &amp;&amp; maintenanceView.until" x-text="' until ' + maintenanceView.until"></span>
+              <span x-show="maintenanceView.on &amp;&amp; !maintenanceView.until"> · no end set</span>
+              <span x-show="maintenanceView.reason" x-text="' · reason: ' + maintenanceView.reason"></span>
+            </p>
+            <div x-show="canWrite">
+              <div class="actions">
+                <button type="button" class="btn" :aria-pressed="maintenance.packaging" @click="toggleArea('packaging')">Packaging</button>
+                <button type="button" class="btn" :aria-pressed="maintenance.validation" @click="toggleArea('validation')">Validation</button>
+              </div>
+              <div class="actions">
+                <input type="text" class="field min-w-45 flex-1" maxlength="200" aria-label="Reason" placeholder="Reason (for operators, not shown to clients)" x-model="maintenance.reason"/>
+                <select class="field" aria-label="Duration" x-model="maintenance.durationMs">
+                  <option value="none">No end (until switched off)</option>
+                  <template x-for="option in durationOptions" :key="option.value">
+                    <option :value="option.value" x-text="option.label"></option>
+                  </template>
+                </select>
+                <button type="button" class="btn" data-variant="primary" @click="applyMaintenance()">Switch on</button>
+                <button type="button" class="btn" :disabled="!maintenanceView.on" @click="clearMaintenance()">Switch off</button>
+              </div>
+            </div>
+            <div class="hint">While on: new uploads answer 503 (packaging), or new validations are refused (validation). Work that is already running finishes.</div>
+          </div>
+
+          <template x-if="logView">
+            <div class="card mb-3">
+              <div class="card-title">Log level</div>
+              <p class="my-2" x-text="logView.text"></p>
+              <div class="actions" x-show="canWrite">
+                <select class="field" aria-label="Log level" x-model="logForm.level">
+                  <template x-for="level in logLevels" :key="level">
+                    <option :value="level" x-text="level"></option>
+                  </template>
+                </select>
+                <select class="field" aria-label="Duration" x-model="logForm.durationMs">
+                  <template x-for="option in logDurationOptions" :key="option.value">
+                    <option :value="option.value" x-text="option.label"></option>
+                  </template>
+                </select>
+                <button type="button" class="btn" data-variant="primary" @click="applyLogLevel()">Apply</button>
+                <button type="button" class="btn" :disabled="!logView.raised" @click="clearLogLevel()">Back to configured</button>
+              </div>
+              <div class="hint">A more verbose level is temporary and goes back by itself. It cannot be quieter than the configured one.</div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Batches -->
+      <div x-show="isView('batches') &amp;&amp; !loading">
+        <p class="note" data-tone="warn" x-show="batchesFailed">The batch store could not be read.</p>
+        <div x-show="!batchesFailed">
+          <p class="hint mb-2.5" x-text="batchSummary"></p>
+          <p class="note" x-show="batchRows.length === 0">No open batches.</p>
+          <div class="tbl" x-show="batchRows.length > 0">
+            <table>
+              <thead><tr><th>Batch</th><th>App</th><th>Client</th><th>Processes</th><th>Size</th><th>Age</th><th>Expires in</th><th>Validate</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="row in batchRows" :key="row.ref">
+                  <tr>
+                    <td class="font-mono text-xs" x-text="row.ref"></td>
+                    <td x-text="row.app"></td>
+                    <td class="font-mono text-xs" x-text="row.client"></td>
+                    <td x-text="row.processes"></td>
+                    <td x-text="row.size"></td>
+                    <td x-text="row.age"></td>
+                    <td x-text="row.expires"></td>
+                    <td x-text="row.validate"></td>
+                    <td><button type="button" class="btn" data-variant="danger" x-show="canWrite" @click="deleteBatch(row.ref)">Delete</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-2" x-show="canWrite">
+            <button type="button" class="btn" @click="sweepBatches()">Sweep expired</button>
+            <select class="field" aria-label="Client to purge" x-show="clientChoices.length > 0" x-model="purgeTarget">
+              <template x-for="choice in clientChoices" :key="choice.value">
+                <option :value="choice.value" x-text="choice.label"></option>
+              </template>
+            </select>
+            <button type="button" class="btn" data-variant="danger" x-show="clientChoices.length > 0" @click="purge()">Purge client…</button>
+            <span class="pill" x-show="clientChoices.length === 0">no clients to purge</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Versions -->
+      <div x-show="isView('versions') &amp;&amp; !loading">
+        <p class="hint mb-2.5" x-text="versionsIntro"></p>
+        <p class="note" data-tone="warn" x-show="versionMatrix.disagree.length > 0" x-text="'The instances do not agree on: ' + versionMatrix.disagree.join(', ') + '.'"></p>
+        <p class="note" x-show="versionMatrix.rows.length === 0">No instance has reported its versions yet.</p>
+        <div class="tbl" x-show="versionMatrix.rows.length > 0">
+          <table>
+            <thead>
+              <tr>
+                <th>Instance</th>
+                <template x-for="col in versionMatrix.cols" :key="col.version"><th x-text="col.label"></th></template>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="row in versionMatrix.rows" :key="row.id">
+                <tr :class="row.warn ? 'bg-warnbg/50' : ''">
+                  <td class="font-mono text-xs" x-text="row.id"></td>
+                  <template x-for="cell in row.cells" :key="cell.key">
+                    <td class="font-mono text-xs" :class="cell.missing ? 'font-bold' : ''" x-text="cell.text"></td>
+                  </template>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-3 flex flex-wrap items-center gap-2" x-show="isRemote">
+          <template x-if="lastSync">
+            <span>Last sync: <span class="pill" :data-tone="lastSync.tone" x-text="lastSync.status"></span> <span x-text="lastSync.at + lastSync.error"></span></span>
+          </template>
+          <span class="text-mute" x-show="!lastSync">No synchronization yet in this process.</span>
+          <button type="button" class="btn" data-variant="primary" x-show="canWrite" @click="syncNow()">Sync now</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Questions before something that cannot be taken back -->
+  <dialog class="dlg" x-effect="syncDialog($el)" @cancel.prevent="answer(false)" @close="answer(false)">
+    <h3 class="mt-0 text-base" x-text="dialog.title"></h3>
+    <p class="my-2" x-text="dialog.body"></p>
+    <template x-if="dialog.requireText">
+      <label class="my-2.5 block text-xs text-mute">Type <code x-text="dialog.requireText"></code> to confirm
+        <input type="text" class="field mt-1 w-full" autocomplete="off" spellcheck="false" aria-label="Confirmation" x-model="dialog.typed"/>
+      </label>
+    </template>
+    <div class="actions justify-end">
+      <button type="button" class="btn" @click="answer(false)">Cancel</button>
+      <button type="button" class="btn" :data-variant="dialog.danger ? 'danger' : 'primary'" :disabled="confirmDisabled" @click="answer(true)" x-text="dialog.confirmLabel"></button>
+    </div>
+  </dialog>
+
+  <div class="fixed bottom-4 right-4 z-10 flex max-w-[min(420px,calc(100%-2rem))] flex-col gap-2" aria-live="polite">
+    <template x-for="toast in toasts" :key="toast.id">
+      <div class="toast" role="status" :data-tone="toast.tone" x-text="toast.text"></div>
+    </template>
+  </div>
+</div>
+<noscript>The admin console needs JavaScript.</noscript>
+</body>
+</html>

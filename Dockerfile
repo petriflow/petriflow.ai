@@ -41,7 +41,7 @@ RUN pnpm prune --prod
 #   user      numeric 1000:1000 (the image's `node` user), so `runAsNonRoot` can be verified without name lookups
 #   PID 1     tini, which forwards SIGTERM to node and reaps the JVM child that runs Groovy validation
 #   ports     3000 public  (/mcp, /applications/*, landing page)
-#             9090 internal (/health liveness, /ready readiness, /admin/*; never expose it publicly)
+#             9090 internal (/health liveness, /ready readiness, /admin/* (the admin API and the console page); never expose it publicly)
 #             The internal listener binds 0.0.0.0 here so the orchestrator can reach it; keeping it off the public
 #             Service/Ingress is the deployer's job.
 #   probes    liveness GET :9090/health, readiness GET :9090/ready (503 while starting, draining or without Groovy)
@@ -62,7 +62,7 @@ RUN pnpm prune --prod
 FROM runtime-base AS runtime
 ENV NODE_ENV=production
 # The Groovy launcher deduces JAVA_HOME from javac, which a JRE does not have; without this it refuses to start.
-# Validator spawns pass JAVA_HOME through (src/ts/services/action-validation.service.ts allow-list).
+# Validator spawns pass JAVA_HOME through (src/ts/services/validation/action-validation.service.ts allow-list).
 ENV JAVA_HOME=/usr/lib/jvm/default-jvm
 ENV HOST=0.0.0.0
 ENV INTERNAL_HOST=0.0.0.0
@@ -90,7 +90,7 @@ RUN apk add --no-cache --virtual .groovy-install-deps curl unzip \
     && ln -s "/opt/groovy-${GROOVY_VERSION}/bin/groovy" /usr/local/bin/groovy
 
 # The runtime tree mirrors the repository, so every path resolves as it does in development
-# (see src/ts/services/paths.ts): the app root is the nearest directory with package.json.
+# (see src/ts/services/core/paths.ts): the app root is the nearest directory with package.json.
 # Deliberately root-owned (no --chown): the runtime user can read the code but not rewrite dist/, node_modules/ or
 # Validator.groovy, so a bug that gives an attacker code execution as uid 1000 cannot persist by editing them.
 COPY --from=build /app/package.json ./package.json
@@ -99,6 +99,7 @@ COPY --from=build /app/.xmcp ./.xmcp
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src/groovy ./src/groovy
 COPY --from=build /app/src/public ./src/public
+COPY --from=build /app/src/admin-ui ./src/admin-ui
 COPY --from=build /app/src/petriflow ./src/petriflow
 
 # StorageService writes release files and CacheService (REMOTE mode only) cache.json under /app/storage; packaging batches go to /app/batches.

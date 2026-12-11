@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import {pino} from "pino";
 import {expect, test, vi} from "vitest";
-import {StorageService} from "../../src/ts/services/storage.service";
-import {PetriflowSnapshotService} from "../../src/ts/services/petriflow-snapshot.service";
-import {setLogger} from "../../src/ts/services/logger.service";
+import {StorageService} from "../../src/ts/services/petriflow/storage.service";
+import {PetriflowSnapshotService} from "../../src/ts/services/petriflow/petriflow-snapshot.service";
+import {setLogger} from "../../src/ts/services/core/logger.service";
 
 const releaseFiles: Record<string, string> = {
   "petriflow.schema.xsd": "<schema />",
@@ -130,7 +130,7 @@ test("installing the same snapshot twice leaves one complete copy", () => {
     service.install();
     service.install();
 
-    expect(storage.listInstalledVersions()).toEqual(["1.2.3"]);
+    expect(storage.hasVersion("1.2.3")).toBe(true);
     expect(readdirSync(storage.storagePath).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
   });
 });
@@ -215,9 +215,9 @@ test("rejects unsafe snapshot paths", () => {
 });
 
 test("shares the default snapshot service across module reloads", async () => {
-  const first = (await import("../../src/ts/services/petriflow-snapshot.service")).default;
+  const first = (await import("../../src/ts/services/petriflow/petriflow-snapshot.service")).default;
   vi.resetModules();
-  const reloaded = (await import("../../src/ts/services/petriflow-snapshot.service")).default;
+  const reloaded = (await import("../../src/ts/services/petriflow/petriflow-snapshot.service")).default;
 
   expect(reloaded).toBe(first);
 });

@@ -1,0 +1,79 @@
+/* source(none): scan only the page, not the whole working directory, so the CSS is the same on every machine and in the image. */
+@import "tailwindcss" source(none);
+@source "./index.html";
+
+/* Dark only: the console has one theme. The accents are the Petriflow brand colours (blue #0aa8ff, pink #ff1578, as in the logo). */
+@theme {
+  --color-ink: #0e0e12;
+  --color-panel: #17171d;
+  --color-line: #2a2a33;
+  --color-fg: #f0f0f3;
+  --color-mute: #a3a3ad;
+  --color-accent: #0aa8ff;
+  --color-accent2: #ff1578;
+  --color-pillbg: #0b2b42;
+  --color-pillfg: #7fd0ff;
+  --color-ok: #86efac;
+  --color-okbg: #14301f;
+  --color-warn: #fcd34d;
+  --color-warnbg: #3a2c0b;
+  --color-err: #fca5a5;
+  --color-errbg: #3a1414;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  body { @apply bg-ink font-sans text-sm text-fg; }
+  /* Alpine removes x-cloak once it has started: nothing flashes before that. */
+  [x-cloak] { display: none !important; }
+  h2 { @apply mb-2 text-lg font-semibold; }
+  h3 { @apply mb-2 mt-5 text-[13px] font-semibold; }
+  code { @apply font-mono text-xs; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+}
+
+@layer components {
+  .btn { @apply cursor-pointer rounded-md border border-line bg-panel px-2.5 py-1 text-fg disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn[data-variant="primary"] { @apply border-accent bg-accent font-semibold text-ink; }
+  .btn[data-variant="danger"] { @apply border-err text-err; }
+  .btn[aria-pressed="true"] { @apply border-accent bg-pillbg font-semibold text-pillfg; }
+
+  .field { @apply min-w-0 rounded-md border border-line bg-panel px-2.5 py-1.5 text-fg; }
+
+  .pill { @apply inline-flex items-center gap-1.5 rounded-full bg-pillbg px-2.5 py-0.5 text-xs font-semibold text-pillfg; }
+  .pill::before { content: ""; @apply size-1.5 rounded-full bg-current; }
+  .pill[data-tone="ok"] { @apply bg-okbg text-ok; }
+  .pill[data-tone="warn"] { @apply bg-warnbg text-warn; }
+  .pill[data-tone="err"] { @apply bg-errbg text-err; }
+
+  .note { @apply mb-2.5 rounded-lg bg-pillbg px-3 py-2 text-[13px] text-pillfg; }
+  .note[data-tone="warn"] { @apply bg-warnbg text-warn; }
+
+  .card { @apply rounded-lg border border-line bg-panel p-3 shadow-lg shadow-black/30; }
+  .card-title { @apply mb-1 text-[11px] uppercase tracking-wider text-mute; }
+  .hint { @apply text-xs text-mute; }
+
+  .tbl { @apply overflow-x-auto rounded-lg border border-line bg-panel; }
+  .tbl table { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply whitespace-nowrap border-b border-line px-2.5 py-1.5 text-left text-[11px] font-normal uppercase tracking-wider text-mute; }
+  .tbl td { @apply whitespace-nowrap border-b border-line px-2.5 py-1.5 align-middle; }
+  .tbl tbody:last-child tr:last-child td, .tbl > table > tbody:last-child > tr:last-child > td { border-bottom-width: 0; }
+
+  .tab { @apply cursor-pointer whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3.5 py-2.5 text-mute; }
+  .tab[aria-pressed="true"] { @apply border-accent font-semibold text-accent; }
+
+  .row { @apply flex items-center justify-between gap-2.5 border-b border-line py-1.5 last:border-b-0; }
+  .actions { @apply my-1.5 flex flex-wrap items-center gap-2; }
+
+  .meter { @apply my-1.5 block h-2 w-full appearance-none overflow-hidden rounded-full border-0 bg-line; }
+  .meter::-webkit-progress-bar { @apply bg-line; }
+  .meter::-webkit-progress-value { @apply bg-accent2; }
+  .meter::-moz-progress-bar { @apply bg-accent2; }
+
+  .dlg { @apply w-[calc(100%-2rem)] max-w-md rounded-xl border border-line bg-panel p-5 text-fg shadow-xl; }
+  .dlg::backdrop { @apply bg-black/50; }
+  .toast { @apply rounded-lg border border-l-4 border-line border-l-ok bg-panel px-3 py-2 text-[13px] shadow-lg shadow-black/30; }
+  .toast[data-tone="err"] { @apply border-l-err; }
+}

@@ -8,13 +8,13 @@ import {randomBytes} from "node:crypto";
 import {expect, test, vi} from "vitest";
 import {strFromU8, unzipSync} from "fflate";
 import {registerApplicationPackageRoutes, type ApplicationPackageRouteOptions} from "../../src/ts/routes/application-package.route";
-import {createLogger, getLogger, setLogger} from "../../src/ts/services/logger.service";
+import {createLogger, getLogger, setLogger} from "../../src/ts/services/core/logger.service";
 import {LogCapture} from "../logging/capture";
-import {MemoryBatchStore, type PackageBatchLimits} from "../../src/ts/services/package-batch.service";
-import {PackageError} from "../../src/ts/services/app-packaging.service";
-import {GroovyBudget} from "../../src/ts/services/groovy-budget";
-import {ValidationUnavailableError} from "../../src/ts/services/validation-errors";
-import type {ValidationResult} from "../../src/ts/services/validation.service";
+import {MemoryBatchStore, type PackageBatchLimits} from "../../src/ts/services/packaging/package-batch.service";
+import {PackageError} from "../../src/ts/services/packaging/app-packaging.service";
+import {GroovyBudget} from "../../src/ts/services/validation/groovy-budget";
+import {ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
+import type {ValidationResult} from "../../src/ts/services/validation/validation.service";
 import {multipartBody, type MultipartField, type MultipartPart} from "./multipart.helper";
 
 type Validator = NonNullable<ApplicationPackageRouteOptions["validateProcess"]>;
@@ -959,7 +959,7 @@ test("a store that cannot serve answers 503 with Retry-After", async () => {
 
 test("builds the default store on the first batch request and answers 503 when that fails, while one-shot keeps working", async () => {
   // A Valkey store that cannot start (whatever VALKEY_ADDRESSES says): registering must not block or throw.
-  vi.doMock("../../src/ts/services/package-batch-valkey.service", () => ({
+  vi.doMock("../../src/ts/services/packaging/package-batch-valkey.service", () => ({
     createValkeyBatchStore: async () => { throw new Error("secret internal detail"); },
   }));
   const app = Fastify({logger: false});
@@ -975,7 +975,7 @@ test("builds the default store on the first batch request and answers 503 when t
   expect(oneShot.statusCode).toBe(200);
 
   await app.close();
-  vi.doUnmock("../../src/ts/services/package-batch-valkey.service");
+  vi.doUnmock("../../src/ts/services/packaging/package-batch-valkey.service");
 });
 
 test("closes the store when the server closes", async () => {
@@ -1378,4 +1378,34 @@ test("M-7: a failing sweep logs once when it starts failing and once when it rec
     setLogger(previous);
     await app.close();
   }
+});
+
+test("validate=true refuses a process file over 1 MiB instead of freezing the server with it, and does not call the validator", async () => {
+  const validateProcess = vi.fn<Validator>(async () => ({valid: true, issues: []}));
+  const {app} = await createApp({validateProcess});
+  const big = {name: "files", filename: "big.xml", content: `<document><id>app/big</id><!--${"x".repeat(1_100_000)}--></document>`};
+
+  const response = await postMultipart(app, "/applications/package", [...metadataParts(), {name: "validate", value: "true"}, big, processPart("small")]);
+
+  expect(response.statusCode).toBe(422);
+  const issues = response.json().issues as Array<{filename: string; severity: string; message: string}>;
+  expect(issues).toHaveLength(1);
+  expect(issues[0]).toMatchObject({filename: "big.xml", severity: "error"});
+  expect(issues[0].message).toContain("1 MiB");
+  expect(validateProcess).toHaveBeenCalledTimes(1); // the small file only
+});
+
+test("a process file over 1 MiB is still packaged when it is not validated", async () => {
+  const {app} = await createApp();
+  const big = {name: "files", filename: "big.xml", content: `<document><id>app/big</id><!--${"x".repeat(1_100_000)}--></document>`};
+  expect((await postMultipart(app, "/applications/package", [...metadataParts(), big])).statusCode).toBe(200);
+});
+
+test("metadata with a character XML cannot carry is a 400 that names the field", async () => {
+  const {app} = await createApp();
+  const response = await postMultipart(app, "/applications/package", [
+    ...metadataParts(), {name: "author", value: "bad\u0007name"}, processPart("a"),
+  ]);
+  expect(response.statusCode).toBe(400);
+  expect(response.json().error).toBe("Field author contains characters that are not allowed in XML");
 });

@@ -1,15 +1,15 @@
 import {parseXml} from "libxmljs5";
 import {describe, expect, test} from "vitest";
-import type {ValidationRule} from "../../../src/ts/services/validation.service";
-import {arcConnectivityRule} from "../../../src/ts/services/rules/arc-connectivity.rule";
-import {arcDirectionRule} from "../../../src/ts/services/rules/arc-direction.rule";
-import {placeTokensRule} from "../../../src/ts/services/rules/place-tokens.rule";
-import {uniqueActionIdsRule} from "../../../src/ts/services/rules/unique-action-ids.rule";
-import {uniqueIdsRule} from "../../../src/ts/services/rules/unique-ids.rule";
-import {validIdentifiersRule} from "../../../src/ts/services/rules/valid-identifiers.rule";
-import {validProcessIdentifierRule} from "../../../src/ts/services/rules/valid-process-identifier.rule";
-import {validVersionRule} from "../../../src/ts/services/rules/valid-version.rule";
-import {rules} from "../../../src/ts/services/rules";
+import type {ValidationRule} from "../../../src/ts/services/validation/validation.service";
+import {arcConnectivityRule} from "../../../src/ts/services/validation/rules/arc-connectivity.rule";
+import {arcDirectionRule} from "../../../src/ts/services/validation/rules/arc-direction.rule";
+import {placeTokensRule} from "../../../src/ts/services/validation/rules/place-tokens.rule";
+import {uniqueActionIdsRule} from "../../../src/ts/services/validation/rules/unique-action-ids.rule";
+import {uniqueIdsRule} from "../../../src/ts/services/validation/rules/unique-ids.rule";
+import {validIdentifiersRule} from "../../../src/ts/services/validation/rules/valid-identifiers.rule";
+import {validProcessIdentifierRule} from "../../../src/ts/services/validation/rules/valid-process-identifier.rule";
+import {validVersionRule} from "../../../src/ts/services/validation/rules/valid-version.rule";
+import {rules} from "../../../src/ts/services/validation/rules";
 
 async function runRule(rule: ValidationRule, contents: string, appId?: string) {
   const xml = `<document>${contents}</document>`;

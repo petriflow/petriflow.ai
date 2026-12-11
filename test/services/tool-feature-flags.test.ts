@@ -1,5 +1,5 @@
 import {expect, test} from "vitest";
-import {knownToolNames} from "../../src/ts/services/feature-flags.service";
+import {knownToolNames} from "../../src/ts/services/core/feature-flags.service";
 import {metadata as getAction} from "../../src/ts/tools/get_action.tool";
 import {metadata as getComponent} from "../../src/ts/tools/get_component.tool";
 import {metadata as getElement} from "../../src/ts/tools/get_element.tool";

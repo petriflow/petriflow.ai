@@ -1,7 +1,7 @@
 import {expect, test, vi} from "vitest";
-import {getSingleton} from "../../src/ts/services/singleton-registry.service";
-import type {PetriflowVersion} from "../../src/ts/services/release-sync.service";
-import type {SyncReport} from "../../src/ts/services/release-sync.service";
+import {getSingleton} from "../../src/ts/services/core/singleton-registry.service";
+import type {PetriflowVersion} from "../../src/ts/services/petriflow/release-sync.service";
+import type {SyncReport} from "../../src/ts/services/petriflow/release-sync.service";
 
 test("shares REMOTE sync metadata with the reloaded XMCP version catalog", async () => {
   const syncedVersions: PetriflowVersion[] = [];
@@ -11,8 +11,8 @@ test("shares REMOTE sync metadata with the reloaded XMCP version catalog", async
   };
   getSingleton("netgrif.petriflow.ai/release-sync", () => remoteCatalog);
 
-  const versionsModule = await import("../../src/ts/services/petriflow-version.service");
-  const runtimeModule = await import("../../src/ts/services/petriflow-runtime.service");
+  const versionsModule = await import("../../src/ts/services/petriflow/petriflow-version.service");
+  const runtimeModule = await import("../../src/ts/services/petriflow/petriflow-runtime.service");
   const initialCatalog = versionsModule.default;
   const syncReport: SyncReport = {
     discoveredVersions: 1,
@@ -32,7 +32,7 @@ test("shares REMOTE sync metadata with the reloaded XMCP version catalog", async
 
   await runtime.initialize("REMOTE");
   vi.resetModules();
-  const reloadedCatalog = (await import("../../src/ts/services/petriflow-version.service")).default;
+  const reloadedCatalog = (await import("../../src/ts/services/petriflow/petriflow-version.service")).default;
 
   expect(reloadedCatalog).toBe(initialCatalog);
   expect(reloadedCatalog.listVersions()).toEqual(syncedVersions);

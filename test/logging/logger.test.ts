@@ -1,8 +1,8 @@
 import {readFileSync} from "node:fs";
 import path from "node:path";
 import {expect, test} from "vitest";
-import {createLogger} from "../../src/ts/services/logger.service";
-import {paths} from "../../src/ts/services/paths";
+import {createLogger} from "../../src/ts/services/core/logger.service";
+import {paths} from "../../src/ts/services/core/paths";
 import {LogCapture} from "./capture";
 
 const version = JSON.parse(readFileSync(path.join(paths.appRoot, "package.json"), "utf8")).version;

@@ -1,5 +1,5 @@
 import {describe, expect, test} from "vitest";
-import {exceedsNesting, MAX_NESTING_DEPTH} from "../../src/ts/services/groovy-nesting";
+import {exceedsNesting, MAX_NESTING_DEPTH} from "../../src/ts/services/validation/groovy-nesting";
 
 const deep = (open: string, close: string, n: number, body = "") => open.repeat(n) + body + close.repeat(n);
 

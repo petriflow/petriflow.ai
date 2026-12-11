@@ -2,7 +2,7 @@ import {afterEach, expect, test} from "vitest";
 import type {FastifyInstance} from "fastify";
 import {listenQuietly} from "../../src/ts/http/listen";
 import {buildPublicApp} from "../../src/ts/http/public-server";
-import {createLogger} from "../../src/ts/services/logger.service";
+import {createLogger} from "../../src/ts/services/core/logger.service";
 import {LogCapture} from "../logging/capture";
 import {hijackingMcpHandler, testConfig} from "./helpers";
 

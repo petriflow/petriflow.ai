@@ -1,5 +1,5 @@
 import {expect, test} from "vitest";
-import {ValidationUnavailableError} from "../../src/ts/services/validation-errors";
+import {ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
 
 test("is a 503 error with a retry hint", () => {
   const error = new ValidationUnavailableError("validator busy");
@@ -11,7 +11,7 @@ test("is a 503 error with a retry hint", () => {
 });
 
 test("abortError is an Error named AbortError and isAbortError recognises it", async () => {
-  const {abortError, isAbortError} = await import("../../src/ts/services/validation-errors");
+  const {abortError, isAbortError} = await import("../../src/ts/services/validation/validation-errors");
   const error = abortError();
   expect(error).toBeInstanceOf(Error);
   expect(error.name).toBe("AbortError");
@@ -21,7 +21,7 @@ test("abortError is an Error named AbortError and isAbortError recognises it", a
 });
 
 test("isValidationUnavailableError also recognises the error from another copy of the module", async () => {
-  const {isValidationUnavailableError} = await import("../../src/ts/services/validation-errors");
+  const {isValidationUnavailableError} = await import("../../src/ts/services/validation/validation-errors");
   expect(isValidationUnavailableError(new ValidationUnavailableError("busy"))).toBe(true);
   // What the xmcp adapter bundle's own copy of the class produces: same name, different class.
   class OtherCopy extends Error { override name = "ValidationUnavailableError"; }

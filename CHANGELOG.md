@@ -68,6 +68,32 @@ health endpoints, the admin endpoint, the container user and the build moved.
 
 ### Added
 
+- **Admin API** on the internal port under `/admin/*`, to inspect and control a running instance without a redeploy; see
+  [Administration](docs/operations/administration.md). Read routes (`info`, `status`, `versions`, `batches`, `flags`,
+  `cluster`) are always there. With the new `ADMIN_TOKEN` (at least 32 characters) every `/admin/*` request needs a bearer
+  token and the routes that change something exist: `drain` / `resume`, `groovy/restart` (replaces daemons without failing a
+  job), a runtime kill switch for tools and validation rules, packaging and validation maintenance (with an optional
+  deadline), a temporary log level that reverts by itself, and listing, deleting, sweeping and purging packaging batches by
+  reference (truncated hashes: batch ids and client addresses are never shown). The API only tightens: it never re-enables
+  what `PETRIFLOW_DISABLED_*` disabled. Runtime changes live in memory and end on restart. Every change is audited
+  (`admin.action`, `admin_actions_total`); new log events `admin.mode`, `admin.auth_failed`, `admin.log_level`,
+  `groovy.daemon.recycle`, MCP outcome `disabled` and packaging rejection reason `maintenance`.
+- **Cluster administration.** With `VALKEY_ADDRESSES` set the admin control plane is shared: `?scope=cluster` on the kill
+  switch, maintenance and log-level routes stores the change in Valkey and every replica applies it within
+  `ADMIN_POLL_INTERVAL_MS` (a replica that starts later applies the stored state at once); `drain`, `resume` and
+  `groovy/restart` with `scope=cluster` are queued commands that every replica (or the one named by `?instance=`) carries out
+  once, and a replica never carries out a command from before it started; `GET /admin/cluster` lists every replica with the
+  generation it applied. Valkey being down never affects serving: cluster changes answer `503 cluster_unavailable`, the last
+  state stays, and the outage is logged once. New settings `ADMIN_INSTANCE_ID`, `ADMIN_POLL_INTERVAL_MS`,
+  `ADMIN_HEARTBEAT_INTERVAL_MS`. See [Administration](docs/operations/administration.md).
+- **Admin console** at `/admin/` on the internal port (its own files load without a token, every other path under `/admin` is guarded as before): Overview (with a "needs attention" list and drift detection),
+  Instances (drain, resume, Groovy restart), Controls (kill switches, maintenance, temporary log level, how many instances
+  applied the stored state), Batches and Versions. Read-only without `ADMIN_TOKEN`; with Valkey it acts on the cluster or on
+  one instance. Built with Alpine.js (the CSP build, vendored and pinned, no `unsafe-eval`) and Tailwind CSS (dark theme only, in the Petriflow brand colours, with the Petriflow logo and favicon as local files; `pnpm build` generates the stylesheet), a strict content security policy (no inline script, no
+  other origin, no framing), the token kept in the browser tab only. The public port answers `404`. The Docker image copies
+  `src/admin-ui`. See [Administration](docs/operations/administration.md#the-admin-console). `PUT /admin/maintenance` accepts `"durationMs": null` to remove a deadline.
+- `GET /admin/petriflow/sync/status` (`REMOTE`): the outcome of the last synchronization run of this process. `POST
+  /admin/petriflow/sync` is audited, and without `ADMIN_TOKEN` it stays unauthenticated as before.
 - Public/internal listener split: public `PORT` (3000) serves `/mcp`, `/applications/*` and the landing page; internal
   `INTERNAL_PORT` (9090, `INTERNAL_HOST`) serves `GET /health` (liveness), `GET /ready` (readiness) and, with the Prometheus
   exporter, `GET /metrics`.
@@ -167,6 +193,9 @@ health endpoints, the admin endpoint, the container user and the build moved.
   times faster on the bundled examples with identical results.
 - CI runs with Java and Groovy and a Valkey service container, so the security regression tests and the Valkey tests run
   instead of skipping; runtime tarball README updated.
+- The default `PACKAGE_BATCH_DIR` is `<storage dir>/batches` instead of the fixed, guessable `<tmp dir>/petriflow-batches`,
+  where on a shared machine another user could have created the folder first. The Docker image sets its own path and is not
+  affected. Set `PACKAGE_BATCH_DIR` to keep the old location.
 
 ### Fixed
 
@@ -197,6 +226,19 @@ health endpoints, the admin endpoint, the container user and the build moved.
   IPv4-mapped spelling of an IPv4 address.
 - A relative `PACKAGE_BATCH_DIR`, `PETRIFLOW_STORAGE_DIR` or `PETRIFLOW_CACHE_FILE` is resolved against the working directory
   (the storage path guard compared unresolved paths).
+- `list_examples` returned the process **id** as the example name, but `get_example` opens `<app>/<name>.xml`: 17 of the 48
+  bundled examples (for example `covid_testing/address_2`, stored in `address.xml`) could not be fetched under the name the
+  list gave. The list now returns the file name.
+- A process XML over 1 MiB with `validate=true` in application packaging is refused with a validation error, as the
+  `validate_process` tool already did: parsing and the semantic rules run on the event loop, and a 5 MiB document of many
+  small elements kept it busy for about 3 seconds (a whole package of them for tens of seconds, enough for a liveness probe
+  to fail). The rules also give the event loop a turn between each other now.
+- `REMOTE` synchronization had no time limit and no size limit: a GitHub that accepted the connection and never answered
+  stalled startup (it runs before the server listens) and every later synchronization. Each request now times out after 30 s
+  and an archive over 50 MiB is refused.
+- `generate_app_manifest` could return XML that no parser accepts (a control character in the name or description); it now
+  refuses such text like the packaging endpoint, with one shared check.
+- `list_versions` was titled "Get XSD schema of Petriflow language" (a copy of `get_schema`).
 
 ### Removed
 
@@ -205,7 +247,8 @@ health endpoints, the admin endpoint, the container user and the build moved.
 - The unused `@xmldom/xmldom` dependency, unused storage helpers (`FileType`, `read`, `write`, `delete`), three duplicate
   release path checks (`StorageService` is the one guard), the `utils` and `schema.service` wrappers, dead XSD severity
   logic, and the free-text log lines replaced by events.
-
+- The direct dependencies `@opentelemetry/exporter-trace-otlp-http` and `@opentelemetry/semantic-conventions` (the SDK brings
+  both itself); unused code `StorageService.listInstalledVersions`, `CacheService.delete` and `GroovyBudget.remaining`.
 ## [1.1.2] - 2026-11-20
 
 ### Added

@@ -50,9 +50,15 @@ The server has **no authentication**, and that is a documented design choice, no
 under `/applications/*`. Batch ids returned by the packaging endpoints are bearer capabilities: whoever knows an id can
 extend, complete or cancel that batch.
 
-The **internal listener** (default port 9090) serves `/health`, `/ready`, `/metrics` and, in `REMOTE` mode,
-`POST /admin/petriflow/sync`. It is unauthenticated and must never be reachable from untrusted networks. The public port
-answers `404` for all of these paths.
+The **internal listener** (default port 9090) serves `/health`, `/ready`, `/metrics`, the admin API under `/admin/*` and, in
+`REMOTE` mode, `POST /admin/petriflow/sync`. It must never be reachable from untrusted networks. The probes and `/metrics`
+are unauthenticated. The admin API is read-only unless `ADMIN_TOKEN` (at least 32 characters) is set; with a token **every**
+`/admin/*` request needs it as a bearer token (compared in constant time), and without one the routes that change anything
+do not exist. With Valkey the admin state and commands are shared through it: Valkey is treated as a trusted component of the
+cluster network (the state is validated on read, but not signed), so keep it unreachable from untrusted networks and give the
+server a dedicated ACL user. There is no lockout after failed attempts (it would let anyone who can reach the port keep the operator out),
+only a rate-limited log line and a counter. Batch and client references shown by the admin API are truncated SHA-256 hashes;
+the one of a client is a hash of an IP address and is personal data. The public port answers `404` for all of these paths.
 
 ### Protection layers
 
@@ -65,6 +71,7 @@ answers `404` for all of these paths.
 | Pool and budgets | A pool of daemons with one job at a time each; a compile that takes too long kills and replaces its daemon; a bounded queue refuses more work as "busy"; MCP callers keep part of the queue when packaging is busy; queued work of disconnected clients is dropped; per-action, per-document and per-request character limits and tool input caps apply. |
 | Packaging limits | Limits on file size, files per request, field size, processes (also as declared by a manifest) and package size, open batches and retained bytes, concurrent requests; per-client quotas (IPv4 address, IPv6 `/64`) for open batches and concurrent requests; slots held until the response has been written; a deadline on reading an upload (a trickling upload is cut off with `408`) and on writing the response; an absolute batch lifetime; all configurable. Batch ids must be strict lowercase UUIDs before they reach a path or a key. |
 | Two listeners | Operational and admin endpoints live on a separate port and do not exist on the public one. |
+| Admin API | Read-only unless `ADMIN_TOKEN` is set; bearer token on every `/admin/*` request when it is; admin can only tighten (it adds disabled tools and rules, never re-enables what the environment disabled, never lowers the log level below the configured one, and log-level and (with a duration) maintenance changes end by themselves; kill switches and open-ended maintenance last until they are undone or the process restarts); strict, size-capped input; every action audited without its input; batch ids and client addresses are never shown. |
 | Response hygiene | Security headers on every response, a Content-Security-Policy on the landing page, `Cache-Control: no-store` on APIs, generic 5xx bodies without messages or stack traces, a request id on every response. |
 | Privacy of logs and traces | Logs never contain request bodies, XML, action code, uploaded content, file names, query strings, raw URLs, credential headers, batch ids (not even inside a disk or Valkey error) or the JVM options. The client IP address is logged by the access log; the batch stores keep the client key (IPv4 address, or IPv6 `/64` prefix) for the life of a batch (`meta.json`, or the `client` field in Valkey) and never log it. Exported spans carry the route template (or `unmatched`) as the path and no client address, user agent, `Host`, query or machine and process attributes; incoming `traceparent` is ignored unless you opt in. |
 | Process hygiene | The image runs as numeric uid `1000` under `tini`; it has a Java JRE only (no compiler or build tools) and its code is root-owned and read-only for the server user, so code execution as that user cannot persist by editing it. Shutdown drains in-flight requests. |
@@ -99,7 +106,12 @@ The server does not replace infrastructure controls. For a public deployment:
 - **Trace context.** The server ignores an incoming `traceparent` by default (`OTEL_PROPAGATORS=none`), because a caller's
   sampled flag would force export of its requests and choose trace ids in your backend. Opt in with
   `OTEL_PROPAGATORS=tracecontext` only behind an ingress that sets or strips the header.
-- **Never expose the internal port** (`9090`). Allow only the orchestrator's probes and the metrics scraper.
+- **Never expose the internal port** (`9090`). Allow only the orchestrator's probes and the metrics scraper. The admin
+  console (`/admin/`) is served there; its own files hold nothing secret and load without a token (every other path under `/admin`, also one that does not exist, needs the token), but whoever can reach the
+  port can try tokens. When you use it, open it through a port-forward or an authenticated tunnel, never through a public
+  ingress. The console keeps the token in the browser tab only (`sessionStorage`), sends it only to its own origin, runs under
+  a policy that forbids inline script and any other origin (`script-src 'self'`, `frame-ancestors 'none'`), and renders every
+  server-supplied string as text.
 - **Deny egress.** In `LOCAL` mode the server needs no outbound traffic at all; allow only Valkey and the telemetry collector
   when you use them. This is the main limiter of the blast radius if the Groovy guard were ever bypassed.
 - **Run hardened:** read-only root filesystem, numeric non-root user, all capabilities dropped, `no-new-privileges`, no mounted

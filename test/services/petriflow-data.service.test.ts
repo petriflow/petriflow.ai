@@ -2,9 +2,9 @@ import {mkdtempSync, rmSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {expect, test, vi} from "vitest";
-import {StorageService} from "../../src/ts/services/storage.service";
-import {PetriflowDataService} from "../../src/ts/services/petriflow-data.service";
-import {PetriflowVersionService} from "../../src/ts/services/petriflow-version.service";
+import {StorageService} from "../../src/ts/services/petriflow/storage.service";
+import {PetriflowDataService} from "../../src/ts/services/petriflow/petriflow-data.service";
+import {PetriflowVersionService} from "../../src/ts/services/petriflow/petriflow-version.service";
 
 function withData(run: (service: PetriflowDataService) => void): void {
   const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-data-"));
@@ -37,6 +37,7 @@ function withData(run: (service: PetriflowDataService) => void): void {
       "examples/sample/manifest.json": JSON.stringify({
         processes: [{
           id: "sample-process",
+          file: "working.xml",
           description: "Sample process"
         }]
       }),
@@ -80,7 +81,7 @@ test("reads schema, overview, elements, actions, and examples from release stora
     });
     expect(() => service.getComponent("1.2.3", "missing")).toThrow(/not found/i);
     expect(service.listExamples("1.2.3")).toEqual([
-      {name: "sample-process", app: "sample", description: "Sample process"},
+      {name: "working", app: "sample", description: "Sample process"},
     ]);
     expect(service.getExample("1.2.3", "sample", "working"))
       .toBe("<process><title> Sample process </title></process>");
@@ -168,9 +169,31 @@ test("rejects old stored versions when the LOCAL catalog exposes only its snapsh
 });
 
 test("shares the default data service across module reloads", async () => {
-  const first = (await import("../../src/ts/services/petriflow-data.service")).default;
+  const first = (await import("../../src/ts/services/petriflow/petriflow-data.service")).default;
   vi.resetModules();
-  const reloaded = (await import("../../src/ts/services/petriflow-data.service")).default;
+  const reloaded = (await import("../../src/ts/services/petriflow/petriflow-data.service")).default;
 
   expect(reloaded).toBe(first);
+});
+
+test("every example the bundled snapshot lists can be fetched with the name it is listed under", async () => {
+  const {mkdtempSync, rmSync} = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const {StorageService} = await import("../../src/ts/services/petriflow/storage.service");
+  const {PetriflowSnapshotService} = await import("../../src/ts/services/petriflow/petriflow-snapshot.service");
+  const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-examples-"));
+  try {
+    const storage = new StorageService(path.join(directory, "storage"));
+    const manifest = new PetriflowSnapshotService(path.resolve(__dirname, "../../src/petriflow/snapshot"), storage).install();
+    const service = new PetriflowDataService(storage, {resolveVersion: (version: string) => version === "latest" ? manifest.version : version});
+
+    const listed = service.listExamples("latest");
+    expect(listed.length).toBeGreaterThan(20);
+    for (const example of listed) {
+      expect(() => service.getExample("latest", example.app, example.name), `${example.app}/${example.name}`).not.toThrow();
+    }
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
 });

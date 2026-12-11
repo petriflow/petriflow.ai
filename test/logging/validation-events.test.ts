@@ -2,18 +2,18 @@ import {afterEach, beforeEach, expect, test, vi} from "vitest";
 
 const mocks = vi.hoisted(() => ({validateWithFunctions: vi.fn(), validateFunction: vi.fn()}));
 
-vi.mock("../../src/ts/services/petriflow-data.service", () => ({
+vi.mock("../../src/ts/services/petriflow/petriflow-data.service", () => ({
   default: {getSchemaXsd: () => `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="document" type="xs:anyType"/></xs:schema>`},
 }));
-vi.mock("../../src/ts/services/action-validation.service", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/ts/services/action-validation.service")>();
+vi.mock("../../src/ts/services/validation/action-validation.service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/ts/services/validation/action-validation.service")>();
   return {...actual, default: {validateWithFunctions: mocks.validateWithFunctions, validateFunction: mocks.validateFunction}};
 });
 
-import {ValidationService} from "../../src/ts/services/validation.service";
-import {actionValidationRule} from "../../src/ts/services/rules/action-validation.rule";
-import {createLogger, getLogger, setLogger} from "../../src/ts/services/logger.service";
-import {ValidationUnavailableError} from "../../src/ts/services/validation-errors";
+import {ValidationService} from "../../src/ts/services/validation/validation.service";
+import {actionValidationRule} from "../../src/ts/services/validation/rules/action-validation.rule";
+import {createLogger, getLogger, setLogger} from "../../src/ts/services/core/logger.service";
+import {ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
 import {LogCapture} from "./capture";
 
 let out: LogCapture;
