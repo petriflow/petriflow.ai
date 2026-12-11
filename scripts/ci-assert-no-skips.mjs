@@ -43,7 +43,7 @@ export function findSkips(report) {
 }
 
 // Titles of the contract tests that only make sense with a fake clock (see describePackageBatchStoreContract).
-const CLOCK_TITLES = /expiry window|expires batches|reports unknown and expired|expired batch cannot|sweeps expired|touch slides|refresh keeps|absolute lifetime|sweep removes batches past|stop counting against/;
+const CLOCK_TITLES = /expiry window|expires batches|reports unknown and expired|expired batch cannot|sweeps expired|touch slides|refresh keeps|absolute lifetime|sweep removes batches past|stop counting against|leaves out expired batches/;
 const isClockTest = title => CLOCK_TITLES.test(title);
 
 if (import.meta.url === `file://${process.argv[1]}`) {
