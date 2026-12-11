@@ -1,6 +1,6 @@
 import type {Server} from "node:http";
 import type {FastifyHttpOptions, FastifyInstance} from "fastify";
-import type {Config} from "../services/config.service";
+import type {Config} from "../services/core/config.service";
 import {genReqId} from "./request-id";
 
 /**

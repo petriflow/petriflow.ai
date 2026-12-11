@@ -69,6 +69,7 @@ async function scrapeAfterTraffic(): Promise<string> {
       PETRIFLOW_MODE: "LOCAL", GROOVY_POOL_SIZE: "1", LOG_LEVEL: "warn", SHUTDOWN_DELAY_MS: "0",
       PETRIFLOW_STORAGE_DIR: path.join(dir, "storage"), PETRIFLOW_CACHE_FILE: path.join(dir, "cache.json"), PACKAGE_BATCH_DIR: path.join(dir, "batches"),
       OTEL_METRICS_EXPORTER: "prometheus", OTEL_TRACES_EXPORTER: "none",
+      ADMIN_TOKEN: "doc-metrics-admin-token-0123456789abcdef",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -98,6 +99,11 @@ async function scrapeAfterTraffic(): Promise<string> {
     const built = await fetch(`${base}/applications/package`, {method: "POST", body: form});
     expect(built.status, "a package is built (package.bytes)").toBe(200);
     await built.arrayBuffer();
+    // An admin action, so admin.actions has a series (a harmless one: nothing is changed).
+    const swept = await fetch(`http://127.0.0.1:${internalPort}/admin/batches/sweep`, {
+      method: "POST", headers: {authorization: "Bearer doc-metrics-admin-token-0123456789abcdef"},
+    });
+    expect(swept.status, "an admin action is counted (admin.actions)").toBe(200);
     const scrape = await fetch(`http://127.0.0.1:${internalPort}/metrics`);
     expect(scrape.status).toBe(200);
     return await scrape.text();

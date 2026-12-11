@@ -1,7 +1,7 @@
 import {describe, expect, test} from "vitest";
 import {
   assertSafeXml, MAX_ATTRIBUTES_PER_ELEMENT, parseXmlSafely, PARSE_XML_OPTIONS, XmlGuardError,
-} from "../../src/ts/services/xml-guard";
+} from "../../src/ts/services/core/xml-guard";
 
 const attrs = (n: number, prefix = "a") => Array.from({length: n}, (_, i) => `${prefix}${i}=''`).join(" ");
 const guardError = (xml: string | Buffer, limits?: Parameters<typeof assertSafeXml>[1]) => {

@@ -1,7 +1,7 @@
 import {InferSchema} from "xmcp";
 import {z} from "zod";
-import petriflowDataService from "../../../../../../services/petriflow-data.service";
-import versionCompletions from "../../../../../../services/version-completions.service";
+import petriflowDataService from "../../../../../../services/petriflow/petriflow-data.service";
+import versionCompletions from "../../../../../../services/petriflow/version-completions.service";
 
 export const schema = {
   version: z.string().describe("Petriflow language version"),

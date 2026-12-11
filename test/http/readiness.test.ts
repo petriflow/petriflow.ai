@@ -23,6 +23,27 @@ test("reports each failing check by name", async () => {
   expect(await draining.check()).toMatchObject({ready: false, failing: ["accepting"]});
 });
 
+test("an operator drain takes the instance out of rotation and resume puts it back", async () => {
+  const readiness = ready();
+  readiness.setAdminDrain(true);
+  expect(readiness.adminDraining()).toBe(true);
+  expect(readiness.shuttingDown()).toBe(false);
+  expect(await readiness.check()).toMatchObject({ready: false, failing: ["accepting"]});
+
+  readiness.setAdminDrain(false);
+  expect(readiness.adminDraining()).toBe(false);
+  expect((await readiness.check()).ready).toBe(true);
+});
+
+test("resuming never cancels a shutdown drain", async () => {
+  const readiness = ready();
+  readiness.startDraining();
+  readiness.setAdminDrain(true);
+  readiness.setAdminDrain(false);
+  expect(readiness.shuttingDown()).toBe(true);
+  expect(await readiness.check()).toMatchObject({ready: false, failing: ["accepting"]});
+});
+
 test("a Groovy health that turns bad later flips readiness", async () => {
   const groovy = {ready: true};
   const readiness = ready(groovy);

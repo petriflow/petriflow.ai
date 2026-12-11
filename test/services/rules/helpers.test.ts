@@ -8,7 +8,7 @@ import {
   JAVA_RESERVED_WORDS,
   GROOVY_RESERVED_WORDS,
   parseInteger,
-} from "../../../src/ts/services/rules/helpers";
+} from "../../../src/ts/services/validation/rules/helpers";
 
 test("reads trimmed child text and local-name matches across namespaces", () => {
   const document = parseXml(`

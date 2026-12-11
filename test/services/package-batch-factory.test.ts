@@ -3,10 +3,10 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import {expect, test} from "vitest";
-import {loadConfig} from "../../src/ts/services/config.service";
-import {createBatchStore} from "../../src/ts/services/package-batch-factory";
-import {FilesystemBatchStore} from "../../src/ts/services/package-batch-filesystem.service";
-import {MemoryBatchStore} from "../../src/ts/services/package-batch.service";
+import {loadConfig} from "../../src/ts/services/core/config.service";
+import {createBatchStore} from "../../src/ts/services/packaging/package-batch-factory";
+import {FilesystemBatchStore} from "../../src/ts/services/packaging/package-batch-filesystem.service";
+import {MemoryBatchStore} from "../../src/ts/services/packaging/package-batch.service";
 
 test("auto without Valkey is the filesystem store, never memory", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "petriflow-factory-"));

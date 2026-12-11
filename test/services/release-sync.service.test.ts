@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import {strToU8, zipSync} from "fflate";
 import {expect, test, vi} from "vitest";
-import {StorageService} from "../../src/ts/services/storage.service";
-import {ReleaseSyncService} from "../../src/ts/services/release-sync.service";
+import {StorageService} from "../../src/ts/services/petriflow/storage.service";
+import {ReleaseSyncService} from "../../src/ts/services/petriflow/release-sync.service";
 
 const RELEASES_URL = "https://api.github.com/repos/petriflow/petriflow/releases";
 
@@ -63,6 +63,86 @@ function withService(
   const service = new ReleaseSyncService({fetcher, storage, cache: new MemoryCache()});
   return run(service, storage, calls).finally(() => rmSync(directory, {recursive: true, force: true}));
 }
+
+test("lastRun is undefined before any run and describes a successful one afterwards", async () => {
+  const assetUrl = "https://github.com/petriflow/petriflow/releases/download/v1.2.3/petriflow-v1.2.3.zip";
+  await withService([release("v1.2.3")], {[assetUrl]: makeZip()}, async service => {
+    expect(service.lastRun()).toBeUndefined();
+    await service.sync();
+    const last = service.lastRun()!;
+    expect(last.status).toBe("synchronized");
+    expect(last.report).toMatchObject({downloadedVersions: ["1.2.3"], failedVersions: []});
+    expect(Number.isNaN(Date.parse(last.at))).toBe(false);
+    expect(last.error).toBeUndefined();
+  });
+});
+
+test("lastRun is partial when a version failed and failed when the run itself did", async () => {
+  await withService([release("v1.2.3")], {}, async service => {
+    await service.sync();
+    expect(service.lastRun()).toMatchObject({status: "partial", report: {failedVersions: [{version: "1.2.3"}]}});
+  });
+
+  const failing = new ReleaseSyncService({
+    fetcher: async () => new Response("nope", {status: 500, statusText: "Server Error"}),
+    storage: new StorageService(mkdtempSync(path.join(os.tmpdir(), "petriflow-release-last-"))),
+    cache: new MemoryCache(),
+  });
+  await expect(failing.sync()).rejects.toThrow("500");
+  expect(failing.lastRun()).toMatchObject({status: "failed", error: expect.stringContaining("500")});
+  expect(failing.lastRun()!.report).toBeUndefined();
+});
+
+test("every request carries a time limit, and a GitHub that never answers does not hang the synchronizer", async () => {
+  const signals: Array<AbortSignal | undefined> = [];
+  const hanging: typeof fetch = (_input, init) => new Promise((_resolve, reject) => {
+    signals.push(init?.signal ?? undefined);
+    init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+  });
+  const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-release-hang-"));
+  try {
+    const service = new ReleaseSyncService({fetcher: hanging, storage: new StorageService(path.join(directory, "storage")), cache: new MemoryCache(), timeoutMs: 30});
+    await expect(service.sync()).rejects.toBeDefined();
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(service.lastRun()).toMatchObject({status: "failed"});
+
+    // The failed run is over: the next call starts a new one instead of waiting for the old one forever.
+    await expect(service.sync()).rejects.toBeDefined();
+    expect(signals).toHaveLength(2);
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test("an asset that is larger than the limit is refused, whether it says so or not", async () => {
+  const assetUrl = "https://github.com/petriflow/petriflow/releases/download/v1.2.3/petriflow-v1.2.3.zip";
+  const big = makeZip({"examples/big.xml": strToU8("<x>" + "a".repeat(5_000) + "</x>")});
+  for (const declared of [true, false]) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-release-big-"));
+    try {
+      const fetcher: typeof fetch = async (input) => {
+        const url = String(input);
+        if (url.startsWith(RELEASES_URL)) return new Response(JSON.stringify(url.includes("page=1") ? [release("v1.2.3")] : []), {status: 200});
+        expect(url).toBe(assetUrl);
+        const body = big.buffer.slice(big.byteOffset, big.byteOffset + big.byteLength) as ArrayBuffer;
+        // A stream has no content-length: the limit must hold while reading as well.
+        return declared
+          ? new Response(body, {status: 200, headers: {"content-length": String(big.byteLength)}})
+          : new Response(new ReadableStream({start(controller) { controller.enqueue(new Uint8Array(body)); controller.close(); }}), {status: 200});
+      };
+      const storage = new StorageService(path.join(directory, "storage"));
+      const service = new ReleaseSyncService({fetcher, storage, cache: new MemoryCache(), maxAssetBytes: big.byteLength - 1});
+      const report = await service.sync();
+      expect(report.downloadedVersions).toEqual([]);
+      expect(report.failedVersions).toHaveLength(1);
+      expect(report.failedVersions[0].message).toContain(`larger than ${big.byteLength - 1} bytes`);
+      expect(storage.hasVersion("1.2.3")).toBe(false);
+    } finally {
+      rmSync(directory, {recursive: true, force: true});
+    }
+  }
+});
 
 test("downloads and installs only missing release ZIPs", async () => {
   const archive = makeZip();
@@ -137,9 +217,9 @@ test("caches release metadata and identifies the latest stable version", async (
 });
 
 test("shares the default release synchronizer across module reloads", async () => {
-  const first = (await import("../../src/ts/services/release-sync.service")).default;
+  const first = (await import("../../src/ts/services/petriflow/release-sync.service")).default;
   vi.resetModules();
-  const reloaded = (await import("../../src/ts/services/release-sync.service")).default;
+  const reloaded = (await import("../../src/ts/services/petriflow/release-sync.service")).default;
 
   expect(reloaded).toBe(first);
 });
@@ -154,7 +234,6 @@ test.each(["../escape.txt", "/absolute.txt", "elements/../../escape.txt", "eleme
       expect(report.downloadedVersions).toEqual([]);
       expect(report.failedVersions).toHaveLength(1);
       expect(storage.hasVersion("1.2.3")).toBe(false);
-      expect(storage.listInstalledVersions()).toEqual([]);
       expect(existsSync(path.join(path.dirname(storage.storagePath), "escape.txt"))).toBe(false);
       expect(readdirSync(storage.storagePath).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
     });

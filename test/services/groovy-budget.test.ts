@@ -1,13 +1,11 @@
 import {expect, test} from "vitest";
-import {GroovyBudget} from "../../src/ts/services/groovy-budget";
+import {GroovyBudget} from "../../src/ts/services/validation/groovy-budget";
 
 test("consumes characters until the limit and never goes over", () => {
   const budget = new GroovyBudget(10);
-  expect(budget.remaining).toBe(10);
   expect(budget.tryConsume(4)).toBe(true);
   expect(budget.tryConsume(6)).toBe(true);
   expect(budget.used).toBe(10);
-  expect(budget.remaining).toBe(0);
   expect(budget.tryConsume(1)).toBe(false);
   expect(budget.used).toBe(10);
 });

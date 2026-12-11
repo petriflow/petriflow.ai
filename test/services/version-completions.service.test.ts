@@ -1,6 +1,6 @@
 import {expect, test} from "vitest";
-import {createVersionCompletions, default as versionCompletions} from "../../src/ts/services/version-completions.service";
-import petriflowVersionService from "../../src/ts/services/petriflow-version.service";
+import {createVersionCompletions, default as versionCompletions} from "../../src/ts/services/petriflow/version-completions.service";
+import petriflowVersionService from "../../src/ts/services/petriflow/petriflow-version.service";
 
 test("completes installed versions and latest by the entered prefix", async () => {
   const completion = createVersionCompletions(() => ["1.0.10", "1.0.2", "2.0.0"]);

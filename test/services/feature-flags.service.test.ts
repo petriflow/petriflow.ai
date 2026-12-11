@@ -1,5 +1,5 @@
 import {expect, test} from "vitest";
-import {createFeatureFlags, withToolFeatureFlag} from "../../src/ts/services/feature-flags.service";
+import {createFeatureFlags, withToolFeatureFlag} from "../../src/ts/services/core/feature-flags.service";
 
 test("enables every rule and tool when disabled-name lists are unset or blank", () => {
   const unset = createFeatureFlags({});

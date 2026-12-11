@@ -4,7 +4,7 @@ import {MeterProvider} from "@opentelemetry/sdk-metrics";
 import {afterAll, expect, test} from "vitest";
 import {buildInternalApp} from "../../src/ts/http/internal-server";
 import {Readiness} from "../../src/ts/http/readiness.service";
-import {createLogger} from "../../src/ts/services/logger.service";
+import {createLogger} from "../../src/ts/services/core/logger.service";
 import {telemetryHandle} from "../../src/ts/telemetry/handle";
 import {prometheusRoute} from "../../src/ts/telemetry/prometheus-route";
 import * as m from "../../src/ts/telemetry/metrics";

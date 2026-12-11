@@ -1,6 +1,6 @@
 import Fastify from "fastify";
 import {expect, test} from "vitest";
-import type {SyncReport} from "../../src/ts/services/release-sync.service";
+import type {SyncReport} from "../../src/ts/services/petriflow/release-sync.service";
 import {registerPetriflowSyncRoute} from "../../src/ts/routes/petriflow-sync.route";
 
 const completeReport: SyncReport = {
@@ -42,6 +42,29 @@ test("POST sync reports partial release failures with HTTP 503", async () => {
   expect(response.json().status).toBe("partial");
   expect(response.json().failedVersions).toEqual([{version: "1.2.3", message: "asset missing"}]);
   await app.close();
+});
+
+test("POST sync is audited: ok when everything installed, error when partial or failed", async () => {
+  const {LogCapture} = await import("../logging/capture");
+  const {createLogger} = await import("../../src/ts/services/core/logger.service");
+  const outcomes: string[] = [];
+  for (const sync of [
+    async () => completeReport,
+    async () => ({...completeReport, failedVersions: [{version: "1.2.3", message: "asset missing"}]}),
+    async () => { throw new Error("github unreachable"); },
+  ]) {
+    const out = new LogCapture();
+    const app = Fastify({loggerInstance: createLogger({destination: out, level: "debug"})});
+    registerPetriflowSyncRoute(app, {sync});
+    await app.inject({method: "POST", url: "/admin/petriflow/sync"});
+    const [line] = out.events("admin.action");
+    expect(line).toMatchObject({action: "sync", scope: "instance"});
+    expect(JSON.stringify(line)).not.toContain("asset missing");
+    expect(JSON.stringify(line)).not.toContain("github unreachable");
+    outcomes.push(line.outcome);
+    await app.close();
+  }
+  expect(outcomes).toEqual(["ok", "error", "error"]);
 });
 
 test("POST sync answers 503 with the failure message when the synchronizer throws", async () => {

@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {InferSchema} from "xmcp";
-import petriflowDataService from "../services/petriflow-data.service";
-import {withToolFeatureFlag} from "../services/feature-flags.service";
+import petriflowDataService from "../services/petriflow/petriflow-data.service";
+import {readOnlyTool} from "../services/core/tool-metadata";
 
 export const schema = {
   version: z.string().describe("Version of the schema"),
@@ -15,17 +15,7 @@ export const outputSchema = {
   })).describe("List of examples"),
 };
 
-export const metadata = withToolFeatureFlag({
-  name: "list_examples",
-  description: "List all examples in Petriflow language",
-  annotation: {
-    title: "List examples of Petriflow language",
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false
-  }
-});
+export const metadata = readOnlyTool("list_examples", "List examples of Petriflow language", "List all examples in Petriflow language");
 
 export default async function listExamples({version}: InferSchema<typeof schema>) {
   const examples = petriflowDataService.listExamples(version);

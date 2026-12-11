@@ -3,7 +3,7 @@ import type {FastifyInstance} from "fastify";
 import {buildPublicApp} from "../../src/ts/http/public-server";
 import {buildInternalApp} from "../../src/ts/http/internal-server";
 import {Readiness} from "../../src/ts/http/readiness.service";
-import {createLogger} from "../../src/ts/services/logger.service";
+import {createLogger} from "../../src/ts/services/core/logger.service";
 import {hijackingMcpHandler, testConfig} from "../http/helpers";
 import {LogCapture} from "./capture";
 
@@ -110,7 +110,7 @@ test("request ids are unique per request and the incoming one is propagated into
 });
 
 test("the MCP handler runs in a request scope that carries the request id", async () => {
-  const {currentScope} = await import("../../src/ts/services/request-scope.service");
+  const {currentScope} = await import("../../src/ts/services/core/request-scope.service");
   let seen: string | undefined;
   const out = new LogCapture();
   const app = buildPublicApp({

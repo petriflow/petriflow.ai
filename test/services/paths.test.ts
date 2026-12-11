@@ -2,7 +2,7 @@ import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs
 import os from "node:os";
 import path from "node:path";
 import {afterEach, beforeEach, expect, test} from "vitest";
-import {findAppRoot, paths, resolvePaths} from "../../src/ts/services/paths";
+import {findAppRoot, paths, resolvePaths} from "../../src/ts/services/core/paths";
 
 let tmp: string;
 beforeEach(() => { tmp = mkdtempSync(path.join(os.tmpdir(), "petriflow-paths-")); });
@@ -33,6 +33,7 @@ test("derives every directory from the app root by default", () => {
     appRoot: tmp,
     groovyDir: path.join(tmp, "src/groovy"),
     publicDir: path.join(tmp, "src/public"),
+    adminUiDir: path.join(tmp, "src/admin-ui"),
     snapshotDir: path.join(tmp, "src/petriflow/snapshot"),
     storageDir: path.join(tmp, "storage"),
     cacheFile: path.join(tmp, "cache.json"),

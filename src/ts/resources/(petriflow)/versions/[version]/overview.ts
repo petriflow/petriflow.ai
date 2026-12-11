@@ -1,6 +1,6 @@
 import {InferSchema} from "xmcp";
-import petriflowDataService from "../../../../services/petriflow-data.service";
-import versionCompletions from "../../../../services/version-completions.service";
+import petriflowDataService from "../../../../services/petriflow/petriflow-data.service";
+import versionCompletions from "../../../../services/petriflow/version-completions.service";
 import {z} from "zod";
 
 export const schema = {

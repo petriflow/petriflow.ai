@@ -1,5 +1,5 @@
 import {diag, DiagLogLevel, type DiagLogger} from "@opentelemetry/api";
-import {allowLog, getLogger} from "../services/logger.service";
+import {allowLog, getLogger} from "../services/core/logger.service";
 
 const MAX_MESSAGE = 200;
 const PER_CLASS_WINDOW_MS = 60_000;

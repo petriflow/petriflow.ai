@@ -1,10 +1,10 @@
 import {afterEach, describe, expect, test} from "vitest";
-import {PackageError, parseManifestXml, parseProcessXml} from "../../src/ts/services/app-packaging.service";
+import {PackageError, parseManifestXml, parseProcessXml} from "../../src/ts/services/packaging/app-packaging.service";
 import type {
   PackageBatchLimits,
   PackageBatchStore,
   PackageBatchContent,
-} from "../../src/ts/services/package-batch.service";
+} from "../../src/ts/services/packaging/package-batch.service";
 
 /** What a store factory receives: limits to apply plus the clock and id source the tests control. */
 export interface StoreFactoryContext {
@@ -106,6 +106,45 @@ export function describePackageBatchStoreContract(
       expect(batch.processCount).toBe(0);
       expect(await store.get(batch.id)).toMatchObject({id: batch.id, appId: "app", processCount: 0});
       expect(await readIds(store, batch.id)).toEqual([]);
+    });
+
+    test("list() is empty for an empty store and shows live batches with their size and client", async () => {
+      const {store} = await setup();
+      expect(await store.list()).toEqual([]);
+
+      const first = await store.create({metadata: META});
+      const second = await store.create({metadata: META, validationEnabled: true, clientKey: "1.2.3.4"});
+      await store.addProcesses(second.id, [processFile("a.xml", "a"), processFile("b.xml", "b")]);
+
+      const listed = await store.list();
+      expect(listed.map(entry => entry.id).sort()).toEqual([first.id, second.id].sort());
+      const byId = new Map(listed.map(entry => [entry.id, entry]));
+      expect(byId.get(first.id)).toMatchObject({appId: "app", processCount: 0, validationEnabled: false});
+      expect(byId.get(first.id)?.clientKey).toBeUndefined();
+      expect(byId.get(second.id)).toMatchObject({
+        appId: "app", processCount: 2, validationEnabled: true, clientKey: "1.2.3.4",
+      });
+      expect(byId.get(second.id)!.retainedBytes).toBeGreaterThan(0);
+      expect(byId.get(second.id)!.expiresAt).toBeGreaterThan(byId.get(second.id)!.createdAt);
+    });
+
+    test("list() leaves out deleted batches", async () => {
+      const {store} = await setup();
+      const kept = await store.create({metadata: META});
+      const gone = await store.create({metadata: META});
+      await store.delete(gone.id);
+      expect((await store.list()).map(entry => entry.id)).toEqual([kept.id]);
+    });
+
+    clockTest("list() leaves out expired batches and is ordered by creation time", async () => {
+      const {store, advance} = await setup();
+      const early = await store.create({metadata: META});
+      advance(400);
+      const late = await store.create({metadata: META});
+      expect((await store.list()).map(entry => entry.id)).toEqual([early.id, late.id]);
+
+      advance(700); // `early` is past its 1 s idle window, `late` is not
+      expect((await store.list()).map(entry => entry.id)).toEqual([late.id]);
     });
 
     test("refuses a batch that has neither manifest nor metadata", async () => {

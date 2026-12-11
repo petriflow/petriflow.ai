@@ -2,9 +2,9 @@ import Fastify, {type FastifyInstance} from "fastify";
 import {requestLogging} from "../../src/ts/http/access-log";
 import {afterEach, expect, test} from "vitest";
 import {registerApplicationPackageRoutes, type ApplicationPackageRouteOptions} from "../../src/ts/routes/application-package.route";
-import {MemoryBatchStore} from "../../src/ts/services/package-batch.service";
-import {ValidationUnavailableError} from "../../src/ts/services/validation-errors";
-import {createLogger} from "../../src/ts/services/logger.service";
+import {MemoryBatchStore} from "../../src/ts/services/packaging/package-batch.service";
+import {ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
+import {createLogger} from "../../src/ts/services/core/logger.service";
 import {multipartBody, type MultipartPart} from "../routes/multipart.helper";
 import {LogCapture} from "./capture";
 

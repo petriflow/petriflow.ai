@@ -1,6 +1,6 @@
 import {expect, test} from "vitest";
-import {createFeatureFlags} from "../../../src/ts/services/feature-flags.service";
-import {getEnabledRules, rules} from "../../../src/ts/services/rules";
+import {createFeatureFlags} from "../../../src/ts/services/core/feature-flags.service";
+import {getEnabledRules, rules} from "../../../src/ts/services/validation/rules";
 
 test("keeps every validation rule enabled by default", () => {
   expect(getEnabledRules().map(rule => rule.name)).toEqual(rules.map(rule => rule.name));

@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {InferSchema} from "xmcp";
-import petriflowDataService from "../services/petriflow-data.service";
-import {withToolFeatureFlag} from "../services/feature-flags.service";
+import petriflowDataService from "../services/petriflow/petriflow-data.service";
+import {readOnlyTool} from "../services/core/tool-metadata";
 
 export const schema = {
   version: z.string().describe("Version of the schema"),
@@ -26,17 +26,7 @@ export const outputSchema = {
   }),
 };
 
-export const metadata = withToolFeatureFlag({
-  name: "get_component",
-  description: "Get complete definition of a field component, including when to use it and its configuration properties",
-  annotation: {
-    title: "Get complete definition of a field component",
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false
-  }
-});
+export const metadata = readOnlyTool("get_component", "Get complete definition of a field component", "Get complete definition of a field component, including when to use it and its configuration properties");
 
 export default async function getComponent({name, version}: InferSchema<typeof schema>) {
   const component = petriflowDataService.getComponent(version, name);

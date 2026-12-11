@@ -1,7 +1,7 @@
 import {afterEach, expect, test} from "vitest";
 import type {FastifyInstance} from "fastify";
 import {buildPublicApp} from "../../src/ts/http/public-server";
-import {createLogger} from "../../src/ts/services/logger.service";
+import {createLogger} from "../../src/ts/services/core/logger.service";
 import {hijackingMcpHandler, testConfig} from "../http/helpers";
 import {multipartBody} from "../routes/multipart.helper";
 import {LogCapture} from "./capture";

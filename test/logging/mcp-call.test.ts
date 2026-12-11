@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, test, vi} from "vitest";
-import {createLogger, getLogger, setLogger} from "../../src/ts/services/logger.service";
-import {observeMcpCall, type McpCallContext} from "../../src/ts/services/mcp-call.service";
-import {currentSignal, noteOutcome, runInScope} from "../../src/ts/services/request-scope.service";
+import {createLogger, getLogger, setLogger} from "../../src/ts/services/core/logger.service";
+import {observeMcpCall, type McpCallContext} from "../../src/ts/services/mcp/mcp-call.service";
+import {currentSignal, noteOutcome, runInScope} from "../../src/ts/services/core/request-scope.service";
 import {LogCapture} from "./capture";
 
 let out: LogCapture;

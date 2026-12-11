@@ -1,6 +1,6 @@
 import {diag} from "@opentelemetry/api";
 import {afterEach, beforeEach, expect, test, vi} from "vitest";
-import {createLogger, getLogger, setLogger} from "../../src/ts/services/logger.service";
+import {createLogger, getLogger, setLogger} from "../../src/ts/services/core/logger.service";
 import {installDiagLogger} from "../../src/ts/telemetry/diag";
 import {LogCapture} from "../logging/capture";
 

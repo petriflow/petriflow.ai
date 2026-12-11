@@ -1,10 +1,10 @@
 import {z} from "zod";
 import {InferSchema} from "xmcp";
-import {currentSignal, noteOutcome} from "../services/request-scope.service";
-import actionValidationService from "../services/action-validation.service";
-import {withToolFeatureFlag} from "../services/feature-flags.service";
-import {getConfig} from "../services/config.service";
-import {isValidationUnavailableError, unavailableOutcome, unavailableToolResult} from "../services/validation-errors";
+import {currentSignal, noteOutcome} from "../services/core/request-scope.service";
+import actionValidationService from "../services/validation/action-validation.service";
+import {readOnlyTool} from "../services/core/tool-metadata";
+import {getConfig} from "../services/core/config.service";
+import {isValidationUnavailableError, unavailableOutcome, unavailableToolResult} from "../services/validation/validation-errors";
 
 export const schema = {
   definition: z.string().max(getConfig().groovy.maxActionChars)
@@ -22,17 +22,7 @@ export const outputSchema = {
   })).describe("List of validation issues"),
 };
 
-export const metadata = withToolFeatureFlag({
-  name: "validate_action",
-  description: "Validate a Petriflow action definition (Groovy code) by compiling it against the Petriflow DSL",
-  annotation: {
-    title: "Validate a Petriflow action",
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false
-  }
-});
+export const metadata = readOnlyTool("validate_action", "Validate a Petriflow action", "Validate a Petriflow action definition (Groovy code) by compiling it against the Petriflow DSL");
 
 export default async function validateAction({definition}: InferSchema<typeof schema>) {
   let result;

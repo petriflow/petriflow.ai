@@ -41,9 +41,9 @@ Alpine only.
 | Listener | Port (env) | Bind (env) | Endpoints |
 |---|---|---|---|
 | **Public** | `3000` (`PORT`) | `0.0.0.0` in the image (`HOST`) | `POST` and `GET /mcp`; `/applications/package*`; landing page `/` and `/assets/*`. Everything else answers a JSON 404. |
-| **Internal** | `9090` (`INTERNAL_PORT`) | `0.0.0.0` in the image (`INTERNAL_HOST`) | `GET /health`, `GET /ready`, `GET /metrics` (only with `OTEL_METRICS_EXPORTER` containing `prometheus`), `POST /admin/petriflow/sync` (only with `PETRIFLOW_MODE=REMOTE`). |
+| **Internal** | `9090` (`INTERNAL_PORT`) | `0.0.0.0` in the image (`INTERNAL_HOST`) | `GET /health`, `GET /ready`, `GET /metrics` (only with `OTEL_METRICS_EXPORTER` containing `prometheus`), the [admin API](operations/administration.md) under `/admin/*` (read routes always; the routes that change something only with `ADMIN_TOKEN`), `POST /admin/petriflow/sync` and `GET /admin/petriflow/sync/status` (only with `PETRIFLOW_MODE=REMOTE`), and the [admin console](operations/administration.md#the-admin-console) at `/admin/` (its own static files; they need no token to load, every call they make goes to the API routes under `/admin/` with the token). |
 
-- `/health`, `/ready`, `/metrics` and `/admin/*` answer **404 on the public port**. A route that does not exist on a
+- `/health`, `/ready`, `/metrics` and `/admin/*` (the admin API and the console) answer **404 on the public port**. A route that does not exist on a
   listener is a 404, not a 403.
 - **Never expose the internal port** to the internet or to untrusted networks. The image binds it to all interfaces so
   that an orchestrator can probe the pod IP; keeping it off the Service, Ingress and load balancer is the deployer's job.

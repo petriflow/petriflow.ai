@@ -58,6 +58,7 @@ For people who install, configure and operate it.
 | Deploy it properly (ports, volumes, proxy) | [Deployment](operations/deployment.md) |
 | Write manifests against the image | [Deployment contract](operations/deployment-contract.md) |
 | Run several replicas, choose a batch store | [Scaling](operations/scaling.md) |
+| Inspect and control a running instance (drain, kill switch, maintenance, batches) | [Administration](operations/administration.md) |
 | Read logs, metrics and traces, set alerts | [Observability](operations/observability.md) |
 | Size memory and CPU | [Capacity](operations/capacity.md) |
 | Keep release data up to date | [Synchronization](operations/synchronization.md) |

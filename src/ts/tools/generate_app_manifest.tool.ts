@@ -1,8 +1,8 @@
 import {z} from "zod";
 import {InferSchema} from "xmcp";
-import {generateAppManifest} from "../services/app-manifest.service";
-import {SAFE_SEGMENT_PATTERN} from "../services/process-identifier";
-import {withToolFeatureFlag} from "../services/feature-flags.service";
+import {generateAppManifest} from "../services/packaging/app-manifest.service";
+import {SAFE_SEGMENT_PATTERN} from "../services/core/process-identifier";
+import {readOnlyTool} from "../services/core/tool-metadata";
 
 export const schema = {
   appId: z.string().trim().min(1)
@@ -17,17 +17,7 @@ export const schema = {
   title: z.string().trim().optional().describe("Case title; defaults to name"),
 };
 
-export const metadata = withToolFeatureFlag({
-  name: "generate_app_manifest",
-  description: "Generate manifest.xml for a Petriflow application bundle deployed to cloud NAE",
-  annotation: {
-    title: "Generate application manifest",
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false
-  }
-});
+export const metadata = readOnlyTool("generate_app_manifest", "Generate application manifest", "Generate manifest.xml for a Petriflow application bundle deployed to cloud NAE");
 
 export default async function generateAppManifestTool(input: InferSchema<typeof schema>) {
   return generateAppManifest(input);

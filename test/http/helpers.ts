@@ -1,5 +1,5 @@
 import type {FastifyReply, FastifyRequest} from "fastify";
-import {loadConfig} from "../../src/ts/services/config.service";
+import {loadConfig} from "../../src/ts/services/core/config.service";
 
 export function testConfig(env: NodeJS.ProcessEnv = {}) {
   return loadConfig({LOG_LEVEL: "silent", ...env});

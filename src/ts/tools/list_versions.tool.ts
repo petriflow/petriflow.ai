@@ -1,6 +1,6 @@
 import {z} from "zod";
-import petriflowVersionService from "../services/petriflow-version.service";
-import {withToolFeatureFlag} from "../services/feature-flags.service";
+import petriflowVersionService from "../services/petriflow/petriflow-version.service";
+import {readOnlyTool} from "../services/core/tool-metadata";
 
 export const outputSchema = {
   versions: z.array(z.object({
@@ -11,17 +11,7 @@ export const outputSchema = {
   }))
 }
 
-export const metadata = withToolFeatureFlag({
-  name: "list_versions",
-  description: "List all versions of Petriflow language",
-  annotation: {
-    title: "Get XSD schema of Petriflow language",
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: true
-  }
-});
+export const metadata = readOnlyTool("list_versions", "List versions of Petriflow language", "List all versions of Petriflow language", {openWorld: true});
 
 export default async function getVersions() {
   return {structuredContent: {versions: petriflowVersionService.listVersions()}};

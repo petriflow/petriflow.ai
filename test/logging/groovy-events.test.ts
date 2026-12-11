@@ -7,8 +7,8 @@ vi.mock("node:child_process", async (importOriginal) => {
   return {...actual, spawn: spawnMock};
 });
 
-import {ActionValidationService} from "../../src/ts/services/action-validation.service";
-import {createLogger, getLogger, setLogger} from "../../src/ts/services/logger.service";
+import {ActionValidationService} from "../../src/ts/services/validation/action-validation.service";
+import {createLogger, getLogger, setLogger} from "../../src/ts/services/core/logger.service";
 import {LogCapture} from "./capture";
 
 let out: LogCapture;

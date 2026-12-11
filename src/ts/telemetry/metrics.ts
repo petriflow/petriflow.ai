@@ -1,6 +1,6 @@
 import {monitorEventLoopDelay} from "node:perf_hooks";
 import {metrics, type Attributes, type Counter, type Histogram} from "@opentelemetry/api";
-import {getSingleton} from "../services/singleton-registry.service";
+import {getSingleton} from "../services/core/singleton-registry.service";
 
 /**
  * The application's metrics, on the OpenTelemetry Metrics API: no-ops until telemetry.ts starts an SDK, so the call sites
@@ -23,6 +23,7 @@ interface Instruments {
   groovyRestarts: Counter;
   packageRejected: Counter;
   packageBytes: Histogram;
+  adminActions: Counter;
 }
 
 function createInstruments(): Instruments {
@@ -37,6 +38,7 @@ function createInstruments(): Instruments {
     groovyRestarts: meter.createCounter("groovy.daemon.restarts", {unit: "{restart}", description: "Groovy daemons replaced after a fault"}),
     packageRejected: meter.createCounter("package.rejected", {unit: "{request}", description: "Packaging requests rejected, by reason"}),
     packageBytes: meter.createHistogram("package.bytes", {unit: "By", description: "Size of built application packages", advice: {explicitBucketBoundaries: BYTES_BUCKETS}}),
+    adminActions: meter.createCounter("admin.actions", {unit: "{action}", description: "Admin API actions by action and outcome"}),
   };
 }
 
@@ -53,6 +55,7 @@ export const recordGroovyTimeout = (): void => instruments().groovyTimeouts.add(
 export const recordGroovyRestart = (): void => instruments().groovyRestarts.add(1);
 export const recordPackageRejected = (reason: string): void => instruments().packageRejected.add(1, {reason});
 export const recordPackageBytes = (bytes: number): void => instruments().packageBytes.record(bytes);
+export const recordAdminAction = (action: string, outcome: string): void => instruments().adminActions.add(1, {action, outcome});
 
 /** Where the observable gauges read from; each owner registers its own part when it is created. */
 export interface MetricSources {
@@ -65,6 +68,11 @@ const sources = () => getSingleton<MetricSources>("netgrif.petriflow.ai/metric-s
 
 export function setMetricSources(partial: MetricSources): void {
   Object.assign(sources(), partial);
+}
+
+/** What the owners registered; the admin API reads the same sources the gauges do. */
+export function getMetricSources(): MetricSources {
+  return sources();
 }
 
 const LOOP_RESOLUTION_MS = 20;

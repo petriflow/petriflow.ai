@@ -12,8 +12,8 @@ failure mode has a defined status. Keep that when changing code.
 ## Commands
 
 - `pnpm dev` — build then run
-- `pnpm build` — `xmcp build && tsc -p tsconfig.build.json` (regenerate `.xmcp/`, compile `src/ts` to `dist/ts`; no
-  bundling, no asset copy)
+- `pnpm build` — `xmcp build && tsc -p tsconfig.build.json && pnpm build:ui` (regenerate `.xmcp/`, compile `src/ts` to `dist/ts`,
+  generate `src/admin-ui/app.css` with Tailwind; no bundling, no asset copy)
 - `pnpm typecheck` — `tsc --noEmit -p tsconfig.test.json` (type-check source, tests, and Vitest config)
 - `pnpm test` — run Vitest once (`vitest run`)
 - `pnpm start` — run the already-built server (`node --enable-source-maps dist/ts/index.js`)
@@ -37,7 +37,7 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
   not in CI), `groovy` on `PATH` (real-daemon tests and the annotation corpus).
 - Start servers on free ports (port `0` / a helper) and pass `INTERNAL_PORT` too: the default 9090 collides across parallel
   files. Give every spawned server its own `PACKAGE_BATCH_DIR` (temp dir, created lazily), or `/ready` writes into the
-  shared `os.tmpdir()/petriflow-batches`.
+  shared `<storage dir>/batches` (the default `PACKAGE_BATCH_DIR`).
 - `test/abuse/` attacks the built server and is excluded from the normal run in CI (`--exclude "test/abuse/**"`); there
   is no scheduled workflow, run it by hand against the built server (`pnpm vitest run test/abuse`).
 - `scripts/ci-assert-no-skips.mjs <vitest-json-report>` fails CI when a guarded test was skipped. Guarded = path **below
@@ -66,7 +66,7 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
 - `tsconfig.test.json` uses `module: preserve` / `moduleResolution: bundler` because tests import `src/` files without
   extensions. A dynamic `import()` in `src/` needs the explicit `.js` extension (nodenext), for example
   `import("./package-batch-valkey.service.js")` in the factory.
-- `src/ts/services/paths.ts` is the only place that locates files: app root = `APP_ROOT` or the nearest ancestor with
+- `src/ts/services/core/paths.ts` is the only place that locates files: app root = `APP_ROOT` or the nearest ancestor with
   `package.json`; groovy/public/snapshot are used in place under `src/`; storage and cache default to `<appRoot>/storage`
   and `<appRoot>/cache.json` (`PETRIFLOW_STORAGE_DIR`, `PETRIFLOW_CACHE_FILE`) and are `path.resolve`d (as is
   `PACKAGE_BATCH_DIR` in `config.service.ts`). Do not use `__dirname` for assets.
@@ -80,8 +80,8 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
 - The main process (`dist/ts`) and the xmcp adapter (`.xmcp/adapter`, which holds tools, resources and `src/middleware.ts`)
   are separate module graphs with their own copy of every service they import. State shared between them goes through
   `getSingleton(key, factory)` (`singleton-registry.service.ts`, on `globalThis[Symbol.for("netgrif.petriflow.ai.services")]`;
-  use stable namespaced keys, no production reset): the version catalog, the logger, the Groovy pool, the request scope and
-  the metric instruments do.
+  use stable namespaced keys, no production reset): the version catalog, the logger, the Groovy pool, the request scope, the
+  admin control plane and the metric instruments do.
 - Therefore `instanceof` on classes from `validation-errors.ts` is false across graphs: use the name-based
   `isValidationUnavailableError()` and `isAbortError()`, and read `statusCode` / `retryAfterSeconds` duck-typed.
 - Services and tools must not import `xmcp` (a dev dependency); the middleware (`src/middleware.ts`) is the only file that
@@ -90,7 +90,7 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
 
 ## Configuration
 
-- `src/ts/services/config.service.ts` is the only reader of the environment: a zod schema, `loadConfig(env)` (pure; throws
+- `src/ts/services/core/config.service.ts` is the only reader of the environment: a zod schema, `loadConfig(env)` (pure; throws
   one aggregated `Invalid configuration:` error, one ` - NAME message` line per problem) and the memoized `getConfig()`.
   Plain integers only, blank = unset, units `*_BYTES` / `*_MS`, `0` accepted only where it has a meaning (`*_PER_CLIENT`,
   `HTTP_CONNECTION_TIMEOUT_MS`, `HTTP_REQUEST_TIMEOUT_MS`, `MAX_REQUESTS_PER_SOCKET`, `SHUTDOWN_DELAY_MS`, ports). Every
@@ -99,6 +99,7 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
   `PACKAGE_BATCH_STORE=auto` resolves to `valkey` only when `VALKEY_ADDRESSES` is set, otherwise `filesystem`, never
   `memory`. New settings go into the schema, its test (`test/services/config.service.test.ts`) and
   `docs/getting-started/configuration.md`, never into ad-hoc `process.env` reads.
+- `ADMIN_TOKEN` (min 32 characters, blank = unset) is validated here; `summarizeConfig()` reports only `admin.tokenConfigured`.
 - Exceptions that read the environment themselves: `feature-flags.service.ts` (`PETRIFLOW_DISABLED_RULES` / `_TOOLS`),
   the telemetry preload (`OTEL_*`, `DEPLOY_ENV`, via `telemetry-env.ts`), `logger.service.ts` (`HOSTNAME`), `paths.ts`.
 - `summarizeConfig()` (everything except Valkey username and password, and `groovy.javaOpts`, replaced by `javaOptsLength`) is
@@ -114,8 +115,9 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
 ## HTTP layer (`src/ts/http/`)
 
 - Two listeners: **public** (`PORT` 3000: `/mcp`, `/applications/*`, landing page, `/assets/*`; body limit 1 MiB) and
-  **internal** (`INTERNAL_PORT` 9090: `/health`, `/ready`, `/metrics` when the Prometheus exporter exists, `/admin/*` only
-  in REMOTE; body limit 4 KiB, request timeout 30 s). `/health`, `/ready`, `/metrics`, `/admin` are 404 on the public port.
+  **internal** (`INTERNAL_PORT` 9090: `/health`, `/ready`, `/metrics` when the Prometheus exporter exists, the admin API
+  under `/admin/*` (see "Admin API" below), the sync routes only in REMOTE; body limit 4 KiB, request timeout 30 s).
+  `/health`, `/ready`, `/metrics`, `/admin` are 404 on the public port.
   The internal app has an extension list, `internalRoutes` in `index.ts`.
 - Startup order in `index.ts`: telemetry import first → `startup-guard` (config + storage dir) → one logger, `config.effective`
   and config warnings → build both apps → runtime init (snapshot or sync) → `warmUp()` in the background → public listen →
@@ -147,6 +149,98 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
   second `clientError` listener (observes only; Fastify still answers) logging `http.client_error`, max 10/min, no bytes.
 - `OPTIONS /mcp` is a 404 without CORS headers on purpose (xmcp sets `Access-Control-Allow-Origin: *` on actual responses only);
   documented in SECURITY.md. Do not add preflight handling without a decision.
+
+## Admin console (`/admin/` on the internal listener)
+
+- Static files in `src/admin-ui/` (`paths.adminUiDir`; **not** under `src/public`, which the public listener serves whole),
+  served in place by `http/admin-ui.ts` (`@fastify/static`, dotfiles ignored) only when the admin API is registered; the image
+  copies the folder. Stack: **Alpine.js CSP build** (`@alpinejs/csp`, vendored as `vendor/alpine.csp.min.js`, version and SHA-256
+  pinned in `vendor/ALPINE.md` and in `test/admin-ui/static.test.ts`; never a CDN, never the standard build, which needs
+  `'unsafe-eval'`) and **Tailwind CSS v4** (devDependencies `tailwindcss` + `@tailwindcss/cli`). `tailwind.css` -> `app.css` is
+  generated by `pnpm build:ui` (part of `pnpm build`, so the Docker build stage produces it); `app.css` is gitignored and a
+  console without it is unstyled, so run `pnpm build` after editing `index.html` or `tailwind.css`. Dark theme only. No bundler.
+- The page lives at `/admin/`, next to the admin API (`/admin/info`, `/admin/status`, ...), and is outside the token guard by
+  design. `registerAdminUi` registers **one route per file** (`@fastify/static` with `wildcard: false`, `tailwind.css` and `*.md`
+  ignored, so there is no `/admin/*` catch-all) inside its own plugin context, and an `onRoute` hook there sets `config.adminUi`
+  on every one of them (and on the `/admin` redirect). `admin-auth.ts` exempts a matched route only by that mark, never by its
+  path; every other `/admin*` request is guarded, a path that matches no route included (so the token also hides which routes
+  exist), encoded and absolute-form spellings too. `security-headers.ts` uses the same mark to give only the console's files the
+  console policy, so the API's JSON keeps `no-store` and no CSP. Never add a wildcard route under `/admin` or a file in
+  `src/admin-ui/` named like an API route (a duplicate route fails at startup). Tests: `test/http/admin-ui.test.ts`,
+  `test/http/admin-auth.test.ts`.
+- `registerSecurityHeaders(app, {adminUi: true})` adds the console policy (`default-src 'none'; script-src 'self'; style-src
+  'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`) to the page and
+  `no-cache` to everything it serves (a stale module next to a new one breaks the page); API responses keep `no-store`. Never add inline script/style/handlers or another origin; a test
+  scans the files.
+- `index.html` is the template and `lib/console.js` is the one Alpine component (`Alpine.data("adminConsole")`, registered by
+  `app.js`): state, getters that prepare what the page shows, and the actions. Template rules (all enforced by
+  `test/admin-ui/static.test.ts`): text only through `x-text` (never `x-html`/`x-init`), no `href`/`src`/`style`/`on*` bound to data,
+  only the directives and bound attributes on the test's allow-list, handlers are single method calls, expressions stay within
+  the CSP build (no property assignment, arrow functions, template literals), and every name used exists on the component.
+  Never use `innerHTML` and friends. The token lives in `sessionStorage` only and goes out as a bearer header, never in a URL.
+  `x-show` hides through `requestAnimationFrame`, which does not fire in some embedded/background panels: that is a test
+  environment quirk, not a bug.
+- The UI reads instances from `/admin/cluster`, decides read-only from `capabilities` (`/admin/info`), and shows the scope
+  selector only with a shared control plane. Pure logic is in `lib/logic.js`, the component is plain JS and unit-tested in Node
+  against a fake api (`test/admin-ui/console.test.ts`); a new view or action needs a test there. Details in
+  `internal-docs/architecture.md`.
+
+## Admin API (`/admin/*` on the internal listener)
+
+- Design and phases: `admin-tooling-design.md` (API, control plane) and `admin-ui-design.md` (phase 3, built: see "Admin console" above). Without
+  Valkey the control plane is `LocalControlPlane` (in memory) and `scope=cluster` answers 409 `cluster_scope_unavailable`; with
+  `VALKEY_ADDRESSES` it is `ClusterControlPlane` (`cluster-control-plane.service.ts`), installed by `index.ts` with
+  `setControlPlane`.
+- Cluster control plane: two `LocalControlPlane`s inside, *local* (instance scope) and *shared* (a copy of the state stored in
+  Valkey, replaced at every poll by `replace()`); every hot-path read (`isToolDisabled`, `isRuleDisabled`, `maintenance()`,
+  `state()`) is the union of both and answers from memory, so Valkey never sits on a request path. `reduceState` /
+  `parseDesiredState` (pure, in `admin-state.service.ts`) are the one set of rules for a patch, for the local state and for the
+  state read back from Valkey (invalid -> ignored, `admin.state_rejected` once; a missing key -> state stays, a flush never
+  lifts a kill switch). A poll (`ADMIN_POLL_INTERVAL_MS`) does: read state, commands, heartbeat; it never throws, logs an outage
+  once (`admin.control_plane_error`/`_recovered`, error class only) and keeps the last state. Cluster writes
+  (`cluster.updateCluster`) are compare-and-set on one JSON text with up to 10 jittered retries. Commands (`drain`, `resume`,
+  `groovy_restart`; target `all` or an instance id) are `<seq>|<json>` members of a sorted set; an instance learns the head at
+  its first poll and never runs older commands, and follows the head if it goes back (flush). The store is behind the
+  `ClusterBackend` interface (`admin-valkey-backend.ts` + `admin-valkey-scripts.ts`; the connection is
+  `valkey-connection.ts`, shared with the batch store); tests use `test/services/cluster-backend.fake.ts`. Keys:
+  `<prefix>:{petriflow}:admin:{state,commands,cmdseq,instances,instance:<id>}`. Deadlines are absolute writer-clock times
+  (recorded `shortcut:`). Instance id: `ADMIN_INSTANCE_ID` or the host name.
+- Auth: `ADMIN_TOKEN` (config, at least 32 printable-ASCII characters without spaces, never in `summarizeConfig()`). Set:
+  `registerAdminAuth` (an `onRequest` hook, registered before any route) guards **every** request for the admin API, reads
+  included, and the mutating routes are registered. It decides from the matched route (`request.routeOptions.url`) **and** the
+  raw and percent-decoded path: the router matches `/%61dmin/info` and an absolute-form target (`GET http://x/admin/…`), so
+  classifying on the raw URL alone is a bypass (found in review, regression tests in `test/http/admin-auth.test.ts`). Unset: read routes only; the mutating routes do not exist (404, never "disabled"). Failed auth is logged through
+  `allowLog` (10/min), counted, and has no lockout (recorded `shortcut:`). `POST /admin/petriflow/sync` keeps working
+  unauthenticated without a token (REMOTE only), as it did before.
+- Desired state is **tighten-only**: runtime flags add to the environment floor (`featureFlags`) and never re-enable what the
+  environment disabled (409 `locked_by_environment`); the temporary log level may only be more verbose than `LOG_LEVEL`, always
+  with a duration (1 min to 24 h) and reverts by itself (`admin-effects.ts`); maintenance has an optional deadline (1 s to 7 d).
+  The plane validates shape and limits; the route validates names against `knownToolNames` and the rule list. Runtime state is
+  in memory: a restart forgets it.
+- Enforcement points read the plane synchronously (`getControlPlane()`): `observeMcpCall` (tool kill switch, outcome
+  `disabled`, the tool is **not** hidden from `tools/list`), `ValidationService` (disabled rules, validation maintenance),
+  `ActionValidationService.validate` (validation maintenance, at the entry only: a validation already running finishes, so the
+  gate is not in `_request`), `limited()` in the packaging routes (packaging maintenance,
+  reason `maintenance`, before a slot is taken; `DELETE` of a batch is not limited). `ValidationUnavailableError` from
+  maintenance has the message `Validation is in maintenance; retry later` and `unavailableOutcome` maps it to `disabled`.
+- Privacy: admin responses and logs never contain a batch id or a client key. `batch-fingerprint.ts` gives `batchRef(id)` (8 hex
+  of SHA-256) and `clientRef(key)` (`c-` + 8 hex); `list()` on the stores returns raw entries only to the admin builders. Audit
+  (`admin-audit.ts`) logs action, scope, outcome and a count, never names, refs, reasons or bodies.
+- Errors from the plane are recognised by name (`isAdminStateError`), not `instanceof` (two module graphs). `/admin/info` shows
+  `adminConfigView` (no host paths, no Valkey addresses or key prefix); the hash is over the full summary.
+- The batch store is created lazily inside `registerApplicationPackageRoutes`; admin reaches it through
+  `packaging-handle.service.ts` (the routes publish `{getStore, peekStore}`): polled `/admin/status` uses `peekStore` (never
+  starts a store), `/admin/batches` and the mutating batch routes use `getStore`. `PackageBatchStore.list()` exists in all three stores and the
+  Valkey `list` script; the contract test covers it.
+- `ActionValidationService.restartDaemons()` recycles daemons without failing a job (idle: now; busy: after its job) and is not a
+  fault (no failure count, no `groovy.daemon.restarts`).
+- Routes: `scope=cluster` goes through `apply()`/`command()` in `admin.route.ts`; a `ClusterUnavailableError` (matched by name)
+  is 503 `cluster_unavailable`; `?instance=` needs scope cluster and an id of `[A-Za-z0-9._-]{1,128}`. `/admin/cluster` lists the
+  registry plus this instance's fresh summary, and degrades to this instance when Valkey is down.
+- Tests: `test/routes/admin-helpers.ts` builds the internal app with fakes (`cluster: {backend}` for a cluster plane over the
+  in-memory backend); `test/services/admin-valkey-backend.test.ts` and `test/integration/admin-cluster.integration.test.ts` need a
+  real Valkey and are guarded by `VALKEY_ADDRESSES` like the batch store tests; `test/integration/admin.integration.test.ts` runs the
+  built server (kill switch across the adapter graph, maintenance, drain, restart, log level, batches).
 
 ## Groovy validation
 
@@ -352,7 +446,7 @@ function.
 
 ## Validation rules
 
-- Semantic rules live in `src/ts/services/rules/*.rule.ts`, each exporting a `ValidationRule`
+- Semantic rules live in `src/ts/services/validation/rules/*.rule.ts`, each exporting a `ValidationRule`
   (`{ name, description, validate(doc, ctx) }`); register them in `rules/index.ts`. `index.ts` registers only rules enabled by
   the feature-flag service; XML parsing and XSD validation are not feature-flagged.
 - `rules/helpers.ts` has shared DOM/XPath helpers (`childText`, `findRootChildren`, `isJavaIdentifier`,
@@ -377,7 +471,7 @@ function.
   numeric, PID 1 `/sbin/tini --`, `CMD node --enable-source-maps dist/ts/index.js`, `STOPSIGNAL SIGTERM`, `EXPOSE 3000 9090`,
   `HOST=0.0.0.0`, `INTERNAL_HOST=0.0.0.0`, `PACKAGE_BATCH_DIR=/app/batches`, `PETRIFLOW_CACHE_FILE=/app/storage/cache.json`,
   `NODE_OPTIONS=--require /app/dist/ts/telemetry/telemetry.js`, `JAVA_HOME=/usr/lib/jvm/default-jvm`. Layout `/app/{package.json,
-  node_modules (production only),.xmcp,dist,src/groovy,src/public,src/petriflow}`; everything resolves through `paths.ts`, so
+  node_modules (production only),.xmcp,dist,src/groovy,src/public,src/admin-ui,src/petriflow}`; everything resolves through `paths.ts`, so
   the working directory does not matter. No build tools in the runtime stage: the JVM is a **JRE only**
   (`openjdk21-jre-headless`; the Groovy launcher deduces `JAVA_HOME` from `javac`, so the `ENV` is mandatory and `JAVA_HOME` stays
   on the daemon allow-list). Code is **root-owned** (no `--chown`); only `/app/storage` and `/app/batches` belong to 1000.

@@ -4,7 +4,7 @@
  * instead of an uncaught-exception stack from whichever service happens to load first.
  */
 import fs from "node:fs";
-import {getConfig} from "./services/config.service";
+import {getConfig} from "./services/core/config.service";
 
 function fail(write: () => void): never {
   write();
@@ -24,7 +24,7 @@ try {
   fs.accessSync(config.paths.storageDir, fs.constants.W_OK);
 } catch (error) {
   // The logger is safe to load now that the configuration is known to be valid.
-  const {getLogger} = require("./services/logger.service") as typeof import("./services/logger.service");
+  const {getLogger} = require("./services/core/logger.service") as typeof import("./services/core/logger.service");
   fail(() => getLogger().error(
     {event: "app.start_failed", code: (error as NodeJS.ErrnoException).code, storageDir: config.paths.storageDir},
     "Storage directory is not usable; server will not start",

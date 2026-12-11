@@ -58,7 +58,7 @@ curl http://127.0.0.1:9090/ready
 - `src/ts/resources/` — MCP resources and resource templates
 - `src/ts/services/` — configuration, paths, cache, storage, release synchronization, Petriflow data, validation, the
   Groovy daemon pool, packaging, batch stores (memory, filesystem, Valkey), logging
-- `src/ts/services/rules/` — semantic validation rules
+- `src/ts/services/validation/rules/` — semantic validation rules
 - `src/ts/telemetry/` — OpenTelemetry preload, metrics, spans, the Prometheus route
 - `src/middleware.ts` — xmcp MCP middleware (compiled into the adapter)
 - `src/groovy/` — Groovy action-validation daemon (see `src/groovy/README.md`)
@@ -109,7 +109,7 @@ mode the checked-in snapshot replaces a stored copy of the same version at start
 
 ## Validation
 
-`validate_process` runs a pipeline in `src/ts/services/validation.service.ts`:
+`validate_process` runs a pipeline in `src/ts/services/validation/validation.service.ts`:
 
 1. XML guard and well-formedness (more than 256 attributes on an element, a `DOCTYPE`, UTF-16/32 are refused)
 2. XSD schema validation (via the native `libxmljs5` module)
@@ -117,7 +117,7 @@ mode the checked-in snapshot replaces a stored copy of the same version at start
 
 At most 200 issues are returned.
 
-Semantic rules live in `src/ts/services/rules/*.rule.ts` and are registered in `src/ts/services/rules/index.ts`. Each
+Semantic rules live in `src/ts/services/validation/rules/*.rule.ts` and are registered in `src/ts/services/validation/rules/index.ts`. Each
 rule exports `{ name, description, validate(doc, ctx) }` and returns `ValidationIssue[]` (or a `Promise` of one).
 
 The `action-validation` rule compiles every `<action>` and every `<function>` in the process against the Petriflow DSL

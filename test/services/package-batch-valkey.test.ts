@@ -3,14 +3,14 @@ import {randomUUID} from "node:crypto";
 import net from "node:net";
 import path from "node:path";
 import {afterAll, afterEach, describe, expect, test} from "vitest";
-import {PackageError} from "../../src/ts/services/app-packaging.service";
-import type {Config} from "../../src/ts/services/config.service";
-import {generateAppManifest} from "../../src/ts/services/app-manifest.service";
-import {batchKeys, createValkeyBatchStore, manifestOverhead, ValkeyBatchStore} from "../../src/ts/services/package-batch-valkey.service";
-import {SCRIPTS} from "../../src/ts/services/package-batch-valkey-scripts";
-import {createLogger, getLogger, setLogger} from "../../src/ts/services/logger.service";
+import {PackageError} from "../../src/ts/services/packaging/app-packaging.service";
+import type {Config} from "../../src/ts/services/core/config.service";
+import {generateAppManifest} from "../../src/ts/services/packaging/app-manifest.service";
+import {batchKeys, createValkeyBatchStore, manifestOverhead, ValkeyBatchStore} from "../../src/ts/services/packaging/package-batch-valkey.service";
+import {SCRIPTS} from "../../src/ts/services/packaging/package-batch-valkey-scripts";
+import {createLogger, getLogger, setLogger} from "../../src/ts/services/core/logger.service";
 import {LogCapture} from "../logging/capture";
-import {projectedPackageBytes, type PackageBatchLimits, type PackageBatchStore} from "../../src/ts/services/package-batch.service";
+import {projectedPackageBytes, type PackageBatchLimits, type PackageBatchStore} from "../../src/ts/services/packaging/package-batch.service";
 import {describePackageBatchStoreContract, processFile} from "./package-batch-store.contract";
 
 const addresses = process.env.VALKEY_ADDRESSES;
@@ -349,7 +349,7 @@ describe.skipIf(!hasValkey)("valkey store", () => {
 
   // Runs against the compiled output (dist), the way the server runs; skipped when no build is configured.
   test.skipIf(!serverPath)("a node process that opens and closes a store exits on its own", () => {
-    const module = path.resolve(path.dirname(serverPath!), "services/package-batch-valkey.service.js");
+    const module = path.resolve(path.dirname(serverPath!), "services/packaging/package-batch-valkey.service.js");
     const script = `
       (async () => {
         const {createValkeyBatchStore} = require(${JSON.stringify(module)});

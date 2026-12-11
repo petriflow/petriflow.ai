@@ -1,5 +1,5 @@
 import {expect, test} from "vitest";
-import {generateAppManifest} from "../../src/ts/services/app-manifest.service";
+import {generateAppManifest} from "../../src/ts/services/packaging/app-manifest.service";
 
 test("generates a manifest with all fields and processes in order", () => {
   const xml = generateAppManifest({
@@ -88,4 +88,21 @@ test("rejects invalid application ids and unscoped or mismatched process ids", (
     .toThrow(/does not belong/);
   expect(() => generateAppManifest({appId: "app", name: "App", version: "1", processes: ["app/p", "app/p"]}))
     .toThrow(/duplicate/i);
+});
+
+test("text that XML 1.0 cannot carry is refused instead of producing a manifest nobody can parse", () => {
+  const base = {appId: "app", name: "App", version: "1.0.0", processes: ["app/a"]};
+  for (const field of ["name", "version", "description", "author", "title"] as const) {
+    expect(() => generateAppManifest({...base, [field]: `bad\u0007value`}), field)
+      .toThrow(`Field ${field} contains characters that are not allowed in XML`);
+  }
+  // Tab, newline and carriage return are legal.
+  expect(generateAppManifest({...base, description: "line one\n\tline two\r"})).toContain("line two");
+});
+
+test("findIllegalXmlField names the first offending field", async () => {
+  const {findIllegalXmlField} = await import("../../src/ts/services/packaging/app-manifest.service");
+  expect(findIllegalXmlField({name: "ok", author: "a\u0000b"})).toBe("author");
+  expect(findIllegalXmlField({name: "ok", title: undefined})).toBeUndefined();
+  expect(findIllegalXmlField({name: "x￾"})).toBe("name");
 });

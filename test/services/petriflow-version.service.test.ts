@@ -1,5 +1,5 @@
 import {expect, test, vi} from "vitest";
-import {PetriflowVersionService} from "../../src/ts/services/petriflow-version.service";
+import {PetriflowVersionService} from "../../src/ts/services/petriflow/petriflow-version.service";
 
 const manifest = {version: "1.2.3", releaseDate: "2026-01-01T00:00:00Z"};
 
@@ -44,13 +44,13 @@ test("rejects versions other than the local snapshot", () => {
 });
 
 test("shares local version state across default-service module reloads", async () => {
-  const firstModule = await import("../../src/ts/services/petriflow-version.service");
+  const firstModule = await import("../../src/ts/services/petriflow/petriflow-version.service");
   const first = firstModule.default;
   first.useLocal(manifest);
 
   try {
     vi.resetModules();
-    const reloadedModule = await import("../../src/ts/services/petriflow-version.service");
+    const reloadedModule = await import("../../src/ts/services/petriflow/petriflow-version.service");
 
     expect(reloadedModule.default).toBe(first);
     expect(reloadedModule.default.listVersions()).toEqual([{

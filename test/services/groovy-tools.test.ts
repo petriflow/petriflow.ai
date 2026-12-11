@@ -3,19 +3,19 @@ import {z} from "zod";
 
 const mocks = vi.hoisted(() => ({validate: vi.fn(), validateProcess: vi.fn()}));
 
-vi.mock("../../src/ts/services/action-validation.service", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../src/ts/services/action-validation.service")>(),
+vi.mock("../../src/ts/services/validation/action-validation.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../src/ts/services/validation/action-validation.service")>(),
   default: {validate: mocks.validate},
 }));
-vi.mock("../../src/ts/services/validation.service", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../src/ts/services/validation.service")>(),
+vi.mock("../../src/ts/services/validation/validation.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../src/ts/services/validation/validation.service")>(),
   default: {validate: mocks.validateProcess},
 }));
 
 import validateAction, {schema as actionSchema, outputSchema as actionOutput} from "../../src/ts/tools/validate_action.tool";
 import validateProcess, {schema as processSchema, outputSchema as processOutput} from "../../src/ts/tools/validate_process.tool";
-import {abortError, ValidationUnavailableError} from "../../src/ts/services/validation-errors";
-import {getConfig} from "../../src/ts/services/config.service";
+import {abortError, ValidationUnavailableError} from "../../src/ts/services/validation/validation-errors";
+import {getConfig} from "../../src/ts/services/core/config.service";
 
 beforeEach(() => {
   mocks.validate.mockReset();

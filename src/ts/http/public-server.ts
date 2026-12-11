@@ -1,9 +1,9 @@
 import Fastify, {type FastifyBaseLogger, type FastifyInstance, type RouteHandlerMethod} from "fastify";
 import {fastifyStatic} from "@fastify/static";
-import {paths} from "../services/paths";
-import {runInScope} from "../services/request-scope.service";
-import {createLogger} from "../services/logger.service";
-import type {Config} from "../services/config.service";
+import {paths} from "../services/core/paths";
+import {runInScope} from "../services/core/request-scope.service";
+import {createLogger} from "../services/core/logger.service";
+import type {Config} from "../services/core/config.service";
 import {registerApplicationPackageRoutes} from "../routes/application-package.route";
 import {registerAccessLog, registerClientErrorLog, requestLogging} from "./access-log";
 import {registerErrorHandling} from "./error-handler";

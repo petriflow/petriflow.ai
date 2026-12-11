@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, rmSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {afterAll, beforeAll, describe, expect, test} from "vitest";
-import {ActionValidationService} from "../../src/ts/services/action-validation.service";
+import {ActionValidationService} from "../../src/ts/services/validation/action-validation.service";
 
 /**
  * Further guard cases from the W4 review (R1: M1, M2, M3 and the function-injection path), on the real daemon.

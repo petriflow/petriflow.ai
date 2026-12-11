@@ -1,6 +1,6 @@
 import type {FastifyInstance, FastifyReply, FastifyRequest} from "fastify";
 import fastifyMultipart from "@fastify/multipart";
-import type {AppManifestMetadata} from "../services/app-manifest.service";
+import {findIllegalXmlField, type AppManifestMetadata} from "../services/packaging/app-manifest.service";
 import {
   assertProcessBelongsToApp,
   buildApplicationPackage,
@@ -13,24 +13,26 @@ import {
   parseProcessXml,
   type ApplicationManifest,
   type ProcessXmlFile,
-} from "../services/app-packaging.service";
-import {getConfig, type Config} from "../services/config.service";
-import {GroovyBudget} from "../services/groovy-budget";
-import {getLogger} from "../services/logger.service";
-import {clientKeyOf} from "../services/client-key";
-import {isValidSegment} from "../services/process-identifier";
-import {createBatchStore} from "../services/package-batch-factory";
+} from "../services/packaging/app-packaging.service";
+import {getControlPlane} from "../services/admin/admin-state.service";
+import {getConfig, type Config} from "../services/core/config.service";
+import {GroovyBudget} from "../services/validation/groovy-budget";
+import {getLogger} from "../services/core/logger.service";
+import {clientKeyOf} from "../services/packaging/client-key";
+import {isValidSegment} from "../services/core/process-identifier";
+import {createBatchStore} from "../services/packaging/package-batch-factory";
+import {setPackagingHandle} from "../services/packaging/packaging-handle.service";
 import {
   BATCH_NOT_FOUND,
   FailureLog,
   isValidBatchId,
   type PackageBatchInfo,
   type PackageBatchStore,
-} from "../services/package-batch.service";
+} from "../services/packaging/package-batch.service";
 import {recordPackageBytes, recordPackageRejected, setMetricSources} from "../telemetry/metrics";
-import validationService, {type ValidationResult} from "../services/validation.service";
-import {isValidationUnavailableError} from "../services/validation-errors";
-import petriflowVersionService from "../services/petriflow-version.service";
+import validationService, {MAX_VALIDATED_XML_BYTES, type ValidationResult} from "../services/validation/validation.service";
+import {isValidationUnavailableError} from "../services/validation/validation-errors";
+import petriflowVersionService from "../services/petriflow/petriflow-version.service";
 
 /** What the route hands to the validator for each process. */
 export interface ProcessValidationOptions {
@@ -200,20 +202,15 @@ function optionalField(fields: Record<string, string>, name: string): string | u
   return fields[name]?.trim() || undefined;
 }
 
-/** Characters XML 1.0 cannot carry (control characters other than tab, newline, carriage return; U+FFFE, U+FFFF). */
-// eslint-disable-next-line no-control-regex
-const XML_ILLEGAL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
-
 function metadataFromFields(fields: Record<string, string>): AppManifestMetadata {
   const appId = requiredField(fields, "appId");
   if (!isValidSegment(appId)) {
     throw new PackageError(`Application id "${appId}" is not valid`, 400);
   }
   // They end up in manifest.xml, which must stay well-formed.
-  for (const name of ["name", "version", "description", "author", "title"]) {
-    if (XML_ILLEGAL_CHARS.test(fields[name] ?? "")) {
-      throw new PackageError(`Field ${name} contains characters that are not allowed in XML`, 400);
-    }
+  const illegal = findIllegalXmlField(fields);
+  if (illegal) {
+    throw new PackageError(`Field ${illegal} contains characters that are not allowed in XML`, 400);
   }
 
   return {
@@ -285,6 +282,15 @@ async function validateProcesses(
 
   for (const process of processes) {
     throwIfAborted(context.signal);
+    if (process.content.length > MAX_VALIDATED_XML_BYTES) {
+      // Validation blocks the event loop for seconds on a document this size; the validate_process tool refuses it too.
+      invalid = true;
+      issues.push({
+        filename: process.name, id: process.id, rule: "xml", severity: "error",
+        message: `${process.name} is larger than 1 MiB and cannot be validated. Upload it without validate=true, or validate it separately.`,
+      });
+      continue;
+    }
     let result: ValidationResult;
     try {
       result = await validateProcess(process.content.toString("utf8"), {
@@ -424,15 +430,8 @@ export function registerApplicationPackageRoutes(
         },
         valkey: getConfig().valkey,
       },
-      {
-        maxProcesses: limits.maxProcesses,
-        maxPackageBytes: limits.maxPackageBytes,
-        maxBatches: limits.maxBatches,
-        maxRetainedBytes: limits.maxRetainedBytes,
-        idleTtlMs: limits.idleTtlMs,
-        maxLifetimeMs: limits.maxLifetimeMs,
-        maxBatchesPerClient: limits.maxBatchesPerClient,
-      },
+      // `limits` already holds the store's seven fields under the same names (tests override them there).
+      limits,
     ).then(created => {
       startFailures.ok();
       return created;
@@ -444,6 +443,11 @@ export function registerApplicationPackageRoutes(
     });
     return storePromise;
   };
+
+  setPackagingHandle({
+    getStore,
+    peekStore: async () => storePromise ? await storePromise.catch(() => undefined) : undefined,
+  });
 
   // One Groovy budget per batch, kept in this process; entries go when their batch ends (see the sweep below).
   const batchBudgets = new Map<string, GroovyBudget>();
@@ -533,6 +537,14 @@ export function registerApplicationPackageRoutes(
   const uploadsByClient = new Map<string, number>();
   const limited = (handler: (context: RequestContext) => Promise<unknown>) =>
     async (request: FastifyRequest, reply: FastifyReply) => {
+      // Operator maintenance (admin API): turned away before a slot is taken or a byte of the upload is read.
+      if (getControlPlane().maintenance().packaging) {
+        logRejected(reply, "maintenance", 503);
+        return reply.code(503).header("Retry-After", "30").send({
+          status: "error",
+          error: "Packaging is in maintenance; retry later",
+        });
+      }
       const clientKey = clientKeyOf(request.ip);
       if (activeUploads >= limits.maxConcurrentUploads) {
         logRejected(reply, "busy", 503);

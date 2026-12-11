@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {expect, test} from "vitest";
-import {validateComponentsDefinitions, validateReleaseFiles} from "../../src/ts/services/release-files.service";
+import {validateComponentsDefinitions, validateReleaseFiles} from "../../src/ts/services/petriflow/release-files.service";
 
 function releaseFiles(extra: Record<string, string> = {}): Record<string, string> {
   return {

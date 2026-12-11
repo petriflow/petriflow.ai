@@ -116,7 +116,7 @@ Details and the status codes these limits produce are in [Application packaging]
 | Variable | Default | Unit / range | Meaning | Since |
 |---|---|---|---|---|
 | `PACKAGE_BATCH_STORE` | `auto` | `auto`, `filesystem`, `valkey`, `memory` | Where batches live. `auto` = Valkey when `VALKEY_ADDRESSES` is set, otherwise the filesystem; `auto` never selects `memory`. `memory` is an explicit opt-in (single instance, lost on restart, held in the Node heap). | new |
-| `PACKAGE_BATCH_DIR` | `<os tmpdir>/petriflow-batches` (`/app/batches` in the image) | path | Directory of the filesystem store (relative values are resolved against the working directory). Must be writable by the server user and support hard links. | new |
+| `PACKAGE_BATCH_DIR` | `<storage dir>/batches` (`/app/batches` in the image) | path | Directory of the filesystem store (relative values are resolved against the working directory). Must be writable by the server user and support hard links. | new |
 | `VALKEY_ADDRESSES` | *(empty)* | comma-separated `host:port` | Valkey endpoints; IPv6 as `[::1]:6379`. Setting it selects the Valkey store under `auto`. | new |
 | `VALKEY_MODE` | `standalone` | `standalone`, `cluster` | Client kind. | new |
 | `VALKEY_TLS` | `false` | `true`, `false` | TLS to Valkey. | new |
@@ -148,6 +148,15 @@ without Valkey never loads it and a slow Valkey never delays startup. See [Scali
 The `xml` input of `validate_process` is capped at 1 MiB (not configurable). The daemons run with a minimal environment
 (`PATH`, `HOME`, `JAVA_HOME`, `GROOVY_HOME`, `LANG`, `LC_ALL`, `TMPDIR`, `JAVA_OPTS`), so none of the variables on this
 page, including secrets, reach the JVM.
+
+## Admin API
+
+| Variable | Default | Unit / range | Meaning | Since |
+|---|---|---|---|---|
+| `ADMIN_TOKEN` | *(unset)* | printable ASCII without spaces, at least 32 characters | Enables the routes of the [admin API](operations/administration.md) that change something and makes **every** `/admin/*` request on the internal port need `Authorization: Bearer <token>`. Unset: the admin API is read-only and those routes do not exist. Never printed: `config.effective` only says whether it is set. | new |
+| `ADMIN_INSTANCE_ID` | the host name (the pod name in Kubernetes) | 1 to 128 of `A-Z a-z 0-9 . _ -`, not `all` | How this replica is named in the admin registry and in commands (`?instance=`). Set it when host names are not unique (several containers started with `--hostname`, or processes on one machine). | new |
+| `ADMIN_POLL_INTERVAL_MS` | `5000` | ms, ≥ 500 | With `VALKEY_ADDRESSES`: how often a replica reads the shared admin state and commands. A cluster change reaches every replica within this time. | new |
+| `ADMIN_HEARTBEAT_INTERVAL_MS` | `10000` | ms, ≥ 1000 | With `VALKEY_ADDRESSES`: how often a replica reports itself to the registry shown by `GET /admin/cluster`. A replica that stops reporting disappears after three times the longer of this and the poll interval. | new |
 
 ## Logging, telemetry, identity
 
@@ -233,9 +242,10 @@ snapshot files, so an upgraded image is never served stale data from an old volu
 
 ## Authentication
 
-The server does not authenticate anything, and no variable turns authentication on. `/mcp` and `/applications/*` are
-anonymous by design on the public listener; the internal listener (`/health`, `/ready`, `/metrics`, `/admin/*`) must
-never be reachable from untrusted networks. Put TLS and rate limiting at your reverse proxy or ingress. See
+The public listener does not authenticate anything: `/mcp` and `/applications/*` are anonymous by design. The only
+credential is `ADMIN_TOKEN`, which protects the admin API on the internal listener. The internal listener (`/health`,
+`/ready`, `/metrics`, `/admin/*`) must never be reachable from untrusted networks, token or not. Put TLS and rate limiting
+at your reverse proxy or ingress. See
 [SECURITY.md](https://github.com/petriflow/petriflow.ai/blob/main/SECURITY.md).
 
 ## Next
@@ -243,3 +253,4 @@ never be reachable from untrusted networks. Put TLS and rate limiting at your re
 - [Connect a client](getting-started/connect-a-client.md)
 - [Deployment contract](operations/deployment-contract.md) — ports, probes, writable paths, sizing
 - [Synchronization](operations/synchronization.md) — the admin endpoint and when synchronization runs
+- [Administration](operations/administration.md) — inspecting and controlling a running instance

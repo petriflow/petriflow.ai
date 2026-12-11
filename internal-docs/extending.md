@@ -2,7 +2,7 @@
 
 Three extension points: tools, resources, and validation rules. Tools and resources are discovered from the
 filesystem, so adding a file is enough — apart from the feature-flag name list for tools. Validation rules are not
-auto-discovered: add each new rule to the `rules` array in `src/ts/services/rules/index.ts` so it is registered at
+auto-discovered: add each new rule to the `rules` array in `src/ts/services/validation/rules/index.ts` so it is registered at
 startup.
 
 ## Add a tool
@@ -47,7 +47,7 @@ Rules:
 
 - **Return convention.** With an `outputSchema`, return `{structuredContent: {...}}`. Without one, return a string.
 - **Metadata.** Always wrap with `withToolFeatureFlag`, so the tool can be disabled by name.
-- **Feature flags.** Add the name to `knownToolNames` in `src/ts/services/feature-flags.service.ts`; otherwise
+- **Feature flags.** Add the name to `knownToolNames` in `src/ts/services/core/feature-flags.service.ts`; otherwise
   disabling it is reported as an unknown name.
 - **Data access.** Go through `PetriflowDataService` rather than reading files; it resolves versions and produces the
   right errors.
@@ -75,7 +75,7 @@ Structured payloads are returned as JSON text, matching the equivalent tool.
 
 ## Add a validation rule
 
-Create `src/ts/services/rules/my-check.rule.ts`:
+Create `src/ts/services/validation/rules/my-check.rule.ts`:
 
 ```ts
 import type {ValidationRule, ValidationIssue} from "../validation.service";
@@ -103,7 +103,7 @@ export const myCheckRule: ValidationRule = {
 };
 ```
 
-Register the named export in the `rules` array in `src/ts/services/rules/index.ts`. Rules receive a `libxmljs5` document
+Register the named export in the `rules` array in `src/ts/services/validation/rules/index.ts`. Rules receive a `libxmljs5` document
 and may return a promise; the service awaits every rule.
 
 - Use the shared helpers in `rules/helpers.ts` (`childText`, `findRootChildren`, `isJavaIdentifier`,
@@ -146,7 +146,7 @@ See [Application packaging](../docs/operations/application-packaging.md) for the
 
 ## Add an environment variable
 
-Add it to the schema in `src/ts/services/config.service.ts` (units: `*_BYTES` bytes, `*_MS` milliseconds, plain integers;
+Add it to the schema in `src/ts/services/core/config.service.ts` (units: `*_BYTES` bytes, `*_MS` milliseconds, plain integers;
 `*_MS` variables use `ms(min)`, which also caps them at 2147483647; decide what `0` means), to
 `test/services/config.service.test.ts`, and to the tables in [Configuration](../docs/getting-started/configuration.md). Read it
 through `getConfig()`; never from `process.env` directly. A setting that is legal but risky on a public server can add a

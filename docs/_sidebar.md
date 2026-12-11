@@ -18,6 +18,7 @@
 - [Deployment](operations/deployment.md)
 - [Deployment contract](operations/deployment-contract.md)
 - [Scaling](operations/scaling.md)
+- [Administration](operations/administration.md)
 - [Observability](operations/observability.md)
 - [Capacity](operations/capacity.md)
 - [Synchronization](operations/synchronization.md)

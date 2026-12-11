@@ -1,8 +1,8 @@
 import {parseXml} from "libxmljs5";
 import {beforeEach, expect, test, vi} from "vitest";
-import {actionValidationRule} from "../../../src/ts/services/rules/action-validation.rule";
-import {GroovyBudget} from "../../../src/ts/services/groovy-budget";
-import {ValidationUnavailableError} from "../../../src/ts/services/validation-errors";
+import {actionValidationRule} from "../../../src/ts/services/validation/rules/action-validation.rule";
+import {GroovyBudget} from "../../../src/ts/services/validation/groovy-budget";
+import {ValidationUnavailableError} from "../../../src/ts/services/validation/validation-errors";
 
 const mocks = vi.hoisted(() => ({
   validateWithFunctions: vi.fn(),
@@ -10,13 +10,13 @@ const mocks = vi.hoisted(() => ({
   limits: {} as Record<string, number>,
 }));
 
-vi.mock("../../../src/ts/services/config.service", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/ts/services/config.service")>();
+vi.mock("../../../src/ts/services/core/config.service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/ts/services/core/config.service")>();
   return {...actual, getConfig: () => ({...actual.getConfig(), groovy: {...actual.getConfig().groovy, ...mocks.limits}})};
 });
 
-vi.mock("../../../src/ts/services/action-validation.service", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../src/ts/services/action-validation.service")>();
+vi.mock("../../../src/ts/services/validation/action-validation.service", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/ts/services/validation/action-validation.service")>();
   return {
     ...actual,
     default: {

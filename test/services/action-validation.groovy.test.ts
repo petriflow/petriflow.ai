@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, rmSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {afterAll, beforeAll, describe, expect, test} from "vitest";
-import {ActionValidationService, extractFieldRefs, normalizeFieldRefs} from "../../src/ts/services/action-validation.service";
+import {ActionValidationService, extractFieldRefs, normalizeFieldRefs} from "../../src/ts/services/validation/action-validation.service";
 
 // Runs the real Validator.groovy daemon; skipped where Groovy is not installed.
 const hasGroovy = spawnSync("groovy", ["--version"]).status === 0;

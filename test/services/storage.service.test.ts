@@ -2,7 +2,7 @@ import fs, {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync,
 import os from "node:os";
 import path from "node:path";
 import {expect, test, vi} from "vitest";
-import {StorageService} from "../../src/ts/services/storage.service";
+import {StorageService} from "../../src/ts/services/petriflow/storage.service";
 
 function withStorage(run: (storage: StorageService) => void): void {
   const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-storage-"));
@@ -23,15 +23,14 @@ test("installs and reads release files by version", () => {
     expect(installed).toBe(true);
     expect(storage.readVersionFile("1.2.3", "petriflow.schema.xsd")).toBe("<schema />");
     expect(storage.readVersionFile("1.2.3", "elements/place.xsd")).toBe("<element />");
-    expect(storage.listInstalledVersions()).toEqual(["1.2.3"]);
     expect(new StorageService(storage.storagePath).hasVersion("1.2.3")).toBe(true);
   });
 });
 
 test("shares the default storage service across module reloads", async () => {
-  const first = (await import("../../src/ts/services/storage.service")).default;
+  const first = (await import("../../src/ts/services/petriflow/storage.service")).default;
   vi.resetModules();
-  const reloaded = (await import("../../src/ts/services/storage.service")).default;
+  const reloaded = (await import("../../src/ts/services/petriflow/storage.service")).default;
 
   expect(reloaded).toBe(first);
 });
@@ -89,6 +88,32 @@ test("replaces an installed release from a directory only when asked to", () => 
   }
 });
 
+test("readVersionDigest returns the content hash of a directory install, and nothing for other installs", () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "petriflow-storage-digest-"));
+  try {
+    const storage = new StorageService(path.join(directory, "storage"));
+    const sourcePath = path.join(directory, "source");
+    mkdirSync(sourcePath);
+    writeFileSync(path.join(sourcePath, "overview.md"), "first");
+
+    expect(storage.readVersionDigest("1.2.3")).toBeUndefined(); // not installed
+    storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true});
+    const first = storage.readVersionDigest("1.2.3");
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+
+    writeFileSync(path.join(sourcePath, "overview.md"), "second");
+    storage.installVersionFromDirectory("1.2.3", sourcePath, ["overview.md"], {replace: true});
+    expect(storage.readVersionDigest("1.2.3")).toMatch(/^[0-9a-f]{64}$/);
+    expect(storage.readVersionDigest("1.2.3")).not.toBe(first);
+
+    storage.installVersion("2.0.0", {"overview.md": "x"});
+    expect(storage.readVersionDigest("2.0.0")).toBeUndefined(); // a release download has no digest
+    expect(storage.readVersionDigest("not a version")).toBeUndefined();
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
 test("does not overwrite an installed release", () => {
   withStorage((storage) => {
     storage.installVersion("1.2.3", {"overview.md": "original"});
@@ -125,15 +150,6 @@ test("lists files in a version directory", () => {
       path.join(storage.storagePath, "1.2.3", "examples", "second.xml"),
     ]);
     expect(storage.listVersionFiles("1.2.3", "missing")).toEqual([]);
-  });
-});
-
-test("ignores abandoned temporary directories when listing installed releases", () => {
-  withStorage((storage) => {
-    storage.installVersion("1.2.3", {"overview.md": "overview"});
-    mkdirSync(path.join(storage.storagePath, ".tmp-interrupted-install"));
-
-    expect(storage.listInstalledVersions()).toEqual(["1.2.3"]);
   });
 });
 

@@ -38,6 +38,22 @@ test("counters for groovy timeouts, restarts and package rejections", async () =
   expect(all.find((metric) => metric.descriptor.name === "package.bytes")!.descriptor.unit).toBe("By");
 });
 
+test("admin actions are counted by action and outcome only", async () => {
+  m.recordAdminAction("drain", "ok");
+  m.recordAdminAction("drain", "ok");
+  m.recordAdminAction("auth", "denied");
+  const all = await sdk.collect();
+  expect(points(all, "admin.actions")).toEqual(expect.arrayContaining([
+    {attributes: {action: "drain", outcome: "ok"}, value: 2},
+    {attributes: {action: "auth", outcome: "denied"}, value: 1},
+  ]));
+});
+
+test("getMetricSources exposes what the owners registered", () => {
+  m.setMetricSources({uploadsActive: () => 5});
+  expect(m.getMetricSources().uploadsActive?.()).toBe(5);
+});
+
 test("observable gauges read their sources at collection time", async () => {
   m.setMetricSources({
     groovy: () => ({queueLength: 7, inflight: 2}),

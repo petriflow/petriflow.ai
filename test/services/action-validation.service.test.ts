@@ -1,5 +1,5 @@
 import {expect, test, vi} from "vitest";
-import {extractFieldRefs, normalizeFieldRefs} from "../../src/ts/services/action-validation.service";
+import {extractFieldRefs, normalizeFieldRefs} from "../../src/ts/services/validation/action-validation.service";
 
 test("extracts field and transition references with their local names", () => {
   expect(extractFieldRefs("field: f.fieldId, transition:t.transitionId, other: f.otherId;"))
@@ -22,9 +22,9 @@ test("leaves source without references unchanged", () => {
 });
 
 test("shares the default action-validation daemon across module reloads", async () => {
-  const first = (await import("../../src/ts/services/action-validation.service")).default;
+  const first = (await import("../../src/ts/services/validation/action-validation.service")).default;
   vi.resetModules();
-  const reloaded = (await import("../../src/ts/services/action-validation.service")).default;
+  const reloaded = (await import("../../src/ts/services/validation/action-validation.service")).default;
 
   expect(reloaded).toBe(first);
 });

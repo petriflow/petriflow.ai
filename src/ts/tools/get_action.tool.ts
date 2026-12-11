@@ -1,7 +1,7 @@
 import {z} from "zod";
 import {InferSchema} from "xmcp";
-import petriflowDataService from "../services/petriflow-data.service";
-import {withToolFeatureFlag} from "../services/feature-flags.service";
+import petriflowDataService from "../services/petriflow/petriflow-data.service";
+import {readOnlyTool} from "../services/core/tool-metadata";
 
 export const schema = {
   version: z.string().describe("Version of the schema"),
@@ -31,17 +31,7 @@ export const outputSchema = {
   action: actionDefinitionSchema
 };
 
-export const metadata = withToolFeatureFlag({
-  name: "get_action",
-  description: "Get complete definition of an action",
-  annotation: {
-    title: "Get complete definition of an action",
-    readOnlyHint: true,
-    destructiveHint: false,
-    idempotentHint: true,
-    openWorldHint: false
-  }
-});
+export const metadata = readOnlyTool("get_action", "Get complete definition of an action", "Get complete definition of an action");
 
 export default async function getAction({name, version}: InferSchema<typeof schema>) {
   const action = petriflowDataService.getAction(version, name);

@@ -2,8 +2,8 @@ import {mkdtemp, readdir, rm} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {afterEach, beforeEach, expect, test, vi} from "vitest";
-import {FilesystemBatchStore} from "../../src/ts/services/package-batch-filesystem.service";
-import type {PackageBatchLimits} from "../../src/ts/services/package-batch.service";
+import {FilesystemBatchStore} from "../../src/ts/services/packaging/package-batch-filesystem.service";
+import type {PackageBatchLimits} from "../../src/ts/services/packaging/package-batch.service";
 import {processFile} from "./package-batch-store.contract";
 
 // A disk that fills up in the middle of a write: part of the file lands, then the call fails.

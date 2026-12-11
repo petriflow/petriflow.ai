@@ -17,7 +17,8 @@
     "node": "^26.0.0"
   },
   "scripts": {
-    "build": "xmcp build && tsc -p tsconfig.build.json",
+    "build": "xmcp build && tsc -p tsconfig.build.json && pnpm build:ui",
+    "build:ui": "tailwindcss -i src/admin-ui/tailwind.css -o src/admin-ui/app.css --minify",
     "start": "node --enable-source-maps dist/ts/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
@@ -30,14 +31,12 @@
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.302.0",
     "@opentelemetry/exporter-prometheus": "^0.302.0",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
     "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/instrumentation-pino": "^0.72.1",
     "@opentelemetry/instrumentation-undici": "^0.36.1",
     "@opentelemetry/resources": "^3.1.2",
     "@opentelemetry/sdk-metrics": "^3.1.2",
     "@opentelemetry/sdk-node": "^0.302.0",
-    "@opentelemetry/semantic-conventions": "^1.45.0",
     "@valkey/valkey-glide": "^2.6.0",
     "fastify": "^5.12.5",
     "fflate": "^0.8.3",
@@ -47,9 +46,11 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
     "@types/node": "^26.6.2",
     "@types/semver": "^7.8.0",
     "@xmcp-dev/compiler": "^1.6.0",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3",
     "xmcp": "^1.6.0"
