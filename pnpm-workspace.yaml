@@ -1,6 +1,10 @@
 # vite (vitest) ships an optional install script of its own; it is not our dependency and not needed.
 strictDepBuilds: false
 allowBuilds:
+  # pulled in by @tailwindcss/cli for --watch only; the build never watches
+  '@parcel/watcher': false
+  # pulled in by vite (vitest) through tsx; the platform binary comes from optionalDependencies, the postinstall only checks it
+  esbuild: false
   libxmljs5: true
   # pulled in by the OpenTelemetry exporters; its postinstall only emits an optional notice
   protobufjs: false
