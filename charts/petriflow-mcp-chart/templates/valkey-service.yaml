@@ -1,0 +1,18 @@
+{{- if eq (include "petriflow-mcp.valkeyMode" .) "bundled" }}
+{{- /* ClusterIP, hard-coded: Valkey must never leave the cluster, so there is no value to change the type. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "petriflow-mcp.valkeyFullname" . }}
+  labels:
+    {{- include "petriflow-mcp.valkeyLabels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+      protocol: TCP
+  selector:
+    {{- include "petriflow-mcp.valkeySelectorLabels" . | nindent 4 }}
+{{- end }}

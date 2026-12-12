@@ -1,0 +1,5 @@
+dist-chart/
+*.tgz
+.git
+.gitignore
+.DS_Store

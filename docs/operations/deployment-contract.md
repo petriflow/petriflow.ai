@@ -1,8 +1,9 @@
 # Deployment contract
 
 This page states what the container image **requires** and **exposes**, so a deployment (compose file, Kubernetes
-manifests, Nomad job, systemd unit) can be written against it. This repository publishes **no Kubernetes manifests,
-charts or alert rules**; they live in a separate deployment repository and follow this contract.
+manifests, Nomad job, systemd unit) can be written against it. This repository publishes a Helm chart that follows
+this contract (see [Deployment](operations/deployment.md#kubernetes)); environment-specific values and alert rules live in
+a separate deployment repository.
 
 The container facts were checked against the published image with a [conformance script](#conformance-script). Numbers
 marked *measured* come from one host and are not guarantees; see [Capacity](operations/capacity.md).
@@ -184,7 +185,7 @@ in [Observability](operations/observability.md).
 
 ## Hardening recommendations
 
-Text only; the repository does not ship these manifests.
+The Helm chart ships these defaults; anything your cluster needs on top goes in your values.
 
 - Run as non-root with a numeric uid (`runAsUser: 1000`, `runAsNonRoot: true`), `readOnlyRootFilesystem: true`,
   `allowPrivilegeEscalation: false`, drop all capabilities, default seccomp profile.

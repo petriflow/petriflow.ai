@@ -1,0 +1,155 @@
+image:
+  repository: netgrif/petriflow-mcp
+  # Defaults to .Chart.AppVersion; set only to pin a different build.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+# Pass-through env: [{name: DEPLOY_ENV, value: production}]
+env: []
+envFrom: []
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+service:
+  type: ClusterIP
+  port: 3000
+
+# The ephemeral-storage request covers the three emptyDir size limits below (256Mi + 1Gi + 256Mi) plus logs.
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+    ephemeral-storage: 2Gi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+# JVMs are CPU-bound: keep GROOVY_POOL_SIZE in step with the CPU limit via env.
+terminationGracePeriodSeconds: 40
+
+probes:
+  startup:
+    failureThreshold: 30
+    periodSeconds: 3
+  readiness:
+    periodSeconds: 10
+  liveness:
+    periodSeconds: 20
+
+storage:
+  # LOCAL mode rebuilds the snapshot at every start: no PVC is needed.
+  sizeLimit: 256Mi
+batches:
+  # Filesystem batch store (the default without VALKEY_ADDRESSES) needs this writable.
+  # PACKAGE_MAX_RETAINED_BYTES defaults to 200 MiB; raise this together with it.
+  sizeLimit: 1Gi
+tmp:
+  sizeLimit: 256Mi
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # [{host: mcp.example.org, paths: [{path: /, pathType: Prefix}]}]; a host without paths routes "/".
+  hosts: []
+  # [{secretName: mcp-tls, hosts: [mcp.example.org]}]
+  tls: []
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+# Enabled with empty lists, the policy denies all ingress and egress (both types are always declared).
+# You add the rules: ingress controller to http, Prometheus to metrics, DNS, Valkey, OTLP.
+networkPolicy:
+  enabled: false
+  ingress: []
+  egress: []
+
+# Needs the Prometheus Operator CRDs. Scrapes the internal port (never a Service).
+podMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+  relabelings: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+valkey:
+  # none:     no Valkey; the filesystem batch store is used (one replica).
+  # external: connect to an existing Valkey (set addresses; the password comes from your own Secret).
+  # bundled:  run one Valkey instance in this release (cluster-internal only, no persistence, no HA).
+  # In external and bundled mode the chart sets VALKEY_ADDRESSES, VALKEY_MODE, VALKEY_TLS, VALKEY_USERNAME and
+  # VALKEY_PASSWORD itself and refuses an env list that sets them. VALKEY_KEY_PREFIX and the timeouts go in env.
+  mode: none
+
+  external:
+    addresses: []          # ["host:6379"], IPv6 as "[::1]:6379"
+    clusterMode: false     # VALKEY_MODE=cluster
+    tls: false             # VALKEY_TLS
+    username: ""           # VALKEY_USERNAME, sent only together with a password
+    passwordSecret:
+      name: ""             # an existing Secret in this namespace; empty = no password
+      key: password
+
+  bundled:
+    image:
+      repository: valkey/valkey
+      tag: "8"
+      pullPolicy: IfNotPresent
+    # Keep at least PACKAGE_MAX_RETAINED_BYTES (200 MiB by default) plus headroom, and below the memory limit.
+    maxmemory: 320mb
+    auth:
+      enabled: true
+      # Empty: the chart generates a random password once and keeps it (needs Helm's lookup; see the docs for
+      # Argo CD). Set to use your own Secret instead.
+      existingSecret: ""
+      secretKey: password
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      fsGroup: 999
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+        ephemeral-storage: 128Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+    dataSizeLimit: 64Mi
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}

@@ -1,0 +1,16 @@
+{{- /* Only the public port. The internal one (probes, metrics, admin API) must never be published here. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "petriflow-mcp.fullname" . }}
+  labels:
+    {{- include "petriflow-mcp.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "petriflow-mcp.selectorLabels" . | nindent 4 }}

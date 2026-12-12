@@ -6,8 +6,9 @@ Docker image, a runtime bundle, and a GitHub Release.
 
 ## Versioning
 
-`package.json` holds the version. A release is a `vX.Y.Z` tag that matches it exactly; the workflow rejects a tag whose
-version differs, so a mistaken tag fails before anything is published.
+`package.json` holds the version, and the Helm chart repeats it (`version` and `appVersion` in `Chart.yaml`, enforced by
+`test/scripts/helm-chart.test.ts`): one number for the image, the bundle and the chart. A release is a `vX.Y.Z` tag that
+matches it exactly; the workflow rejects a tag whose version differs, so a mistaken tag fails before anything is published.
 
 - **Major** — breaking changes to tool names, arguments, or output shape
 - **Minor** — new tools, resources, or rules
@@ -58,7 +59,8 @@ cluster-mode Valkey tests (`VALKEY_CLUSTER_ADDRESSES`) and the load and capacity
 
 ## Cutting a release
 
-1. Set the version in `package.json` and update `CHANGELOG.md`.
+1. Set the version in `package.json` **and** in `charts/petriflow-mcp-chart/Chart.yaml` (`version` and `appVersion`), and
+   update `CHANGELOG.md`. A test fails if the chart and `package.json` disagree.
 2. Commit and push to `main`.
 3. Tag and push:
 
@@ -106,6 +108,17 @@ Missing settings fail the workflow early, before the image is built.
 The bundle targets Node 26 on Alpine (musl) and needs `libxml2`; the image is the supported artifact because it also
 provides Java and Groovy. The runtime contract of the image (uid, `tini`, writable paths, environment) is in the
 [deployment contract](../docs/operations/deployment-contract.md).
+
+## Helm chart publication
+
+`release.yml` packages `charts/petriflow-mcp-chart` (its `Chart.yaml` already carries `package.json`'s version, which the chart
+test checks before anything is published) and pushes it to `oci://registry-1.docker.io/<namespace>` after the image, where `<namespace>` is the part of
+`DOCKERHUB_IMAGE` before the slash. The repository is `<namespace>/petriflow-mcp-chart`: `helm push` names it after the
+chart, and a chart named like the image would overwrite the image's version tags. It uses the same Docker Hub secrets; the
+token needs write access. The chart tests (`test/scripts/helm-chart.test.ts`) run offline in the normal test step and are
+guarded by `ci-assert-no-skips.mjs`, so the runner must have `helm` (the GitHub Ubuntu images do). The chart's
+`values.yaml` must stay free of environment data. After the first release check that the new Docker Hub repository is
+public.
 
 ## Documentation
 

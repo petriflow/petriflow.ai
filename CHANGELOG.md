@@ -68,6 +68,11 @@ health endpoints, the admin endpoint, the container user and the build moved.
 
 ### Added
 
+- **Helm chart** `petriflow-mcp-chart`, published with every release as an OCI artefact at
+  `oci://registry-1.docker.io/netgrif/petriflow-mcp-chart` (same version as the image). It follows the deployment contract,
+  has an opt-in Ingress, PodDisruptionBudget, NetworkPolicy and PodMonitor, and covers three Valkey setups: none, an
+  existing Valkey (`valkey.mode=external`) or one instance inside the release (`valkey.mode=bundled`). See
+  [Deployment](docs/operations/deployment.md#kubernetes).
 - **Admin API** on the internal port under `/admin/*`, to inspect and control a running instance without a redeploy; see
   [Administration](docs/operations/administration.md). Read routes (`info`, `status`, `versions`, `batches`, `flags`,
   `cluster`) are always there. With the new `ADMIN_TOKEN` (at least 32 characters) every `/admin/*` request needs a bearer

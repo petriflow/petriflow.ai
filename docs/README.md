@@ -57,6 +57,7 @@ For people who install, configure and operate it.
 | Install the server (Docker or runtime bundle) | [Installation](getting-started/installation.md) |
 | Understand the environment variables and modes | [Configuration](getting-started/configuration.md) |
 | Deploy it properly (ports, volumes, proxy) | [Deployment](operations/deployment.md) |
+| Deploy on Kubernetes (chart, values) | [Kubernetes](operations/deployment.md#kubernetes) |
 | Write manifests against the image | [Deployment contract](operations/deployment-contract.md) |
 | Run several replicas, choose a batch store | [Scaling](operations/scaling.md) |
 | Inspect and control a running instance (drain, kill switch, maintenance, batches) | [Administration](operations/administration.md) |
