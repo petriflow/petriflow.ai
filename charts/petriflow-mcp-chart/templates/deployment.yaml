@@ -66,6 +66,8 @@ spec:
               path: /health
               port: metrics
             periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
           {{- $valkeyEnv := include "petriflow-mcp.valkeyEnv" . }}
           {{- if or $valkeyEnv .Values.env }}
           env:

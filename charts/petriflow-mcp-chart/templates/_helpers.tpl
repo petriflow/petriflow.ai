@@ -58,12 +58,22 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
-{{/* Password Secret of the bundled Valkey: "<name> <key>", or empty when auth is off. */}}
+{{/* Password Secret of the bundled Valkey as YAML (name, key); empty when auth is off. */}}
 {{- define "petriflow-mcp.valkeyBundledPassword" -}}
 {{- $auth := .Values.valkey.bundled.auth }}
 {{- if $auth.enabled }}
-{{- printf "%s %s" (default (include "petriflow-mcp.valkeyFullname" .) $auth.existingSecret) $auth.secretKey }}
+name: {{ default (include "petriflow-mcp.valkeyFullname" .) $auth.existingSecret }}
+key: {{ $auth.secretKey }}
 {{- end }}
+{{- end }}
+
+{{/* The VALKEY_PASSWORD env entry; takes a map with name and key. */}}
+{{- define "petriflow-mcp.valkeyPasswordEnv" -}}
+- name: VALKEY_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .name }}
+      key: {{ .key }}
 {{- end }}
 
 {{/* VALKEY_* env of the server. The chart owns these names, so a clashing user entry fails the render. */}}
@@ -75,7 +85,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- fail (printf "env must not set %s while valkey.mode is %s: the chart sets it" .name $mode) }}
 {{- end }}
 {{- end }}
-{{- $password := "" }}
+{{- $password := dict }}
 {{- if eq $mode "external" }}
 {{- $ext := .Values.valkey.external }}
 {{- if not $ext.addresses }}
@@ -92,20 +102,15 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   value: {{ . | quote }}
 {{- end }}
 {{- if $ext.passwordSecret.name }}
-{{- $password = printf "%s %s" $ext.passwordSecret.name $ext.passwordSecret.key }}
+{{- $password = dict "name" $ext.passwordSecret.name "key" $ext.passwordSecret.key }}
 {{- end }}
 {{- else }}
 - name: VALKEY_ADDRESSES
   value: {{ printf "%s:6379" (include "petriflow-mcp.valkeyFullname" .) | quote }}
-{{- $password = include "petriflow-mcp.valkeyBundledPassword" . }}
+{{- $password = include "petriflow-mcp.valkeyBundledPassword" . | fromYaml }}
 {{- end }}
 {{- if $password }}
-{{- $ref := splitList " " $password }}
-- name: VALKEY_PASSWORD
-  valueFrom:
-    secretKeyRef:
-      name: {{ index $ref 0 }}
-      key: {{ index $ref 1 }}
+{{ include "petriflow-mcp.valkeyPasswordEnv" $password }}
 {{- end }}
 {{- end }}
 {{- end }}

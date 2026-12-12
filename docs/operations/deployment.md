@@ -82,7 +82,7 @@ the release name `petriflow-mcp`: the objects are named after it.
 | `podMonitor.enabled` | `false` | Prometheus Operator `PodMonitor` on the internal port (needs `OTEL_METRICS_EXPORTER=prometheus` in `env`) |
 | `valkey.mode` | `none` | `none`, `external` or `bundled`; see [Valkey](#valkey) |
 | `valkey.external.*` | empty | `addresses`, `clusterMode`, `tls`, `username`, `passwordSecret` |
-| `valkey.bundled.*` | see below | `maxmemory`, `auth`, `resources`, `image` |
+| `valkey.bundled.*` | `maxmemory: 320mb`, `auth.enabled: true`, 256 Mi / 512 Mi memory, image `valkey/valkey:8` | Size, password handling and image of the bundled instance; keep `maxmemory` at or above `PACKAGE_MAX_RETAINED_BYTES` and below the memory limit |
 
 ### Ingress
 

@@ -54,8 +54,11 @@ probes:
     periodSeconds: 3
   readiness:
     periodSeconds: 10
+  # Generous on purpose: a CPU-throttled pod answers /health slowly under validation load, and a restart drops its work.
   liveness:
     periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 6
 
 storage:
   # LOCAL mode rebuilds the snapshot at every start: no PVC is needed.
@@ -119,7 +122,6 @@ valkey:
     image:
       repository: valkey/valkey
       tag: "8"
-      pullPolicy: IfNotPresent
     # Keep at least PACKAGE_MAX_RETAINED_BYTES (200 MiB by default) plus headroom, and below the memory limit.
     maxmemory: 320mb
     auth:
@@ -148,8 +150,5 @@ valkey:
       limits:
         cpu: "1"
         memory: 512Mi
+    # Size of the emptyDir at /data. Valkey keeps no data there (persistence is off); it is only its working directory.
     dataSizeLimit: 64Mi
-    podAnnotations: {}
-    nodeSelector: {}
-    tolerations: []
-    affinity: {}

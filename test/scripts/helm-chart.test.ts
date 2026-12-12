@@ -52,6 +52,15 @@ describe.skipIf(!helmAvailable)("petriflow-mcp chart", () => {
     expect(Number(budget![1]) * Number(budget![2])).toBeGreaterThanOrEqual(60);
   });
 
+  test("liveness survives a CPU-saturated validator", () => {
+    // Throttled containers answer /health slowly; a 1 s timeout and 3 misses would restart a busy pod.
+    const deployment = render("--show-only", "templates/deployment.yaml");
+    const live = /livenessProbe:[\s\S]*?periodSeconds: (\d+)\s+timeoutSeconds: (\d+)\s+failureThreshold: (\d+)/.exec(deployment);
+    expect(live, "livenessProbe needs periodSeconds, timeoutSeconds, failureThreshold in that order").not.toBeNull();
+    expect(Number(live![2])).toBeGreaterThanOrEqual(3);
+    expect(Number(live![1]) * Number(live![3])).toBeGreaterThanOrEqual(120);
+  });
+
   test("service publishes only the public port", () => {
     const service = render("--show-only", "templates/service.yaml");
     expect(service).toContain("port: 3000");
@@ -114,6 +123,10 @@ describe.skipIf(!helmAvailable)("petriflow-mcp chart", () => {
     expect(ingress).not.toContain("ingressClassName"); // empty className: the cluster default applies
     expect(ingress).not.toContain("metrics");
     expect(ingress).not.toContain("9090");
+  });
+
+  test("ingress without hosts fails the render", () => {
+    expect(renderFails("--set", "ingress.enabled=true")).toMatch(/ingress\.hosts/);
   });
 
   test("pod disruption budget selects the workload", () => {
@@ -213,13 +226,24 @@ describe.skipIf(!helmAvailable)("petriflow-mcp chart", () => {
     expect(valkey).toContain("$(VALKEY_PASSWORD)");
   });
 
+  test("bundled valkey data volume size is configurable", () => {
+    const size = (...args: string[]) => /emptyDir:\s+sizeLimit: (\S+)/.exec(
+      render("--show-only", "templates/valkey-deployment.yaml", "--set", "valkey.mode=bundled", ...args))?.[1];
+    expect(size()).toBe("64Mi");
+    expect(size("--set", "valkey.bundled.dataSizeLimit=128Mi")).toBe("128Mi");
+  });
+
   test("bundled valkey password: generated, supplied, or switched off explicitly", () => {
     const generated = render("--show-only", "templates/valkey-secret.yaml", "--set", "valkey.mode=bundled");
     expect(generated).toContain("kind: Secret");
     expect(generated).toContain("helm.sh/resource-policy: keep");
     expect(generated).toMatch(/password: \S{20,}/); // offline `lookup` is empty: a fresh random value
-    // The chart never prints a password into a workload.
-    expect(render("--set", "valkey.mode=bundled")).not.toMatch(/--requirepass\s+"?[A-Za-z0-9+/=]{16,}/);
+    // The password is only ever a secretKeyRef: its decoded value appears in the Secret document and nowhere else.
+    const docs = render("--set", "valkey.mode=bundled").split(/^---$/m);
+    const secretDoc = docs.find(doc => doc.includes("kind: Secret"))!;
+    const password = Buffer.from(/password: "?([^"\s]+)"?/.exec(secretDoc)![1], "base64").toString("utf8");
+    expect(password).toMatch(/^[A-Za-z0-9]{32}$/);
+    for (const doc of docs.filter(doc => doc !== secretDoc)) expect(doc).not.toContain(password);
 
     const supplied = render("--set", "valkey.mode=bundled", "--set", "valkey.bundled.auth.existingSecret=mine",
       "--set", "valkey.bundled.auth.secretKey=pw");
