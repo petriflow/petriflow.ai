@@ -19,6 +19,35 @@ test("finds the nearest ancestor that holds package.json", () => {
   expect(findAppRoot(deep)).toBe(inner);
 });
 
+test("skips the package.json that xmcp writes into its generated adapter", () => {
+  // .xmcp/adapter/package.json ({"type":"commonjs"}) made the adapter graph resolve every asset below .xmcp/adapter.
+  const adapter = path.join(tmp, ".xmcp", "adapter");
+  mkdirSync(adapter, {recursive: true});
+  writeFileSync(path.join(tmp, "package.json"), "{}");
+  writeFileSync(path.join(adapter, "package.json"), JSON.stringify({type: "commonjs"}));
+
+  expect(findAppRoot(adapter)).toBe(tmp);
+});
+
+test("finds the app root when an ancestor directory is named .xmcp", () => {
+  const root = path.join(tmp, ".xmcp", "checkout");
+  const deep = path.join(root, "dist", "ts", "services");
+  mkdirSync(deep, {recursive: true});
+  writeFileSync(path.join(root, "package.json"), "{}");
+
+  expect(findAppRoot(deep)).toBe(root);
+});
+
+test("skips the adapter package.json also when the app root lies below a .xmcp directory", () => {
+  const root = path.join(tmp, ".xmcp", "checkout");
+  const adapter = path.join(root, ".xmcp", "adapter");
+  mkdirSync(adapter, {recursive: true});
+  writeFileSync(path.join(root, "package.json"), "{}");
+  writeFileSync(path.join(adapter, "package.json"), JSON.stringify({type: "commonjs"}));
+
+  expect(findAppRoot(adapter)).toBe(root);
+});
+
 test("throws a readable error when no package.json exists above the start directory", () => {
   // os.tmpdir() has no package.json above it on a normal machine.
   const deep = path.join(tmp, "a", "b");
@@ -35,6 +64,7 @@ test("derives every directory from the app root by default", () => {
     publicDir: path.join(tmp, "src/public"),
     adminUiDir: path.join(tmp, "src/admin-ui"),
     snapshotDir: path.join(tmp, "src/petriflow/snapshot"),
+    skillsDir: path.join(tmp, "src/skills"),
     storageDir: path.join(tmp, "storage"),
     cacheFile: path.join(tmp, "cache.json"),
   });

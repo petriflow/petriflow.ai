@@ -48,6 +48,7 @@ Shutdown (SIGTERM)
 | `src/ts/services/validation/rules/` | Semantic validation rules |
 | `src/ts/telemetry/` | OpenTelemetry preload, metrics, spans, Prometheus route |
 | `src/petriflow/snapshot/` | Checked-in Petriflow release used by `LOCAL` mode |
+| `src/skills/` | Agent skills (`create-process`, `create-action`, `verify-process`), compiled into the adapter by xmcp and served as `skill://` resources; `get_modeling_principles` reads `create-process/references/modeling-principles.md` at runtime |
 | `src/groovy/` | Groovy daemon and the generated DSL stub |
 | `src/public/` | Landing page and assets served at `/` |
 | `scripts/` | Conformance, load, capacity and CI helper scripts |
@@ -196,8 +197,9 @@ same Node ABI and Alpine base as the runtime stage.
 `pnpm build` runs `xmcp build` (generating `.xmcp/`, including the adapter that holds the tools, resources and the
 middleware) and then `tsc -p tsconfig.build.json`, which emits CommonJS with source maps to `dist/ts/`. The server starts at
 `dist/ts/index.js` and imports the adapter through the Node `imports` alias `#xmcp/adapter`. Nothing is copied:
-`src/public`, `src/groovy`, and `src/petriflow/snapshot` are read in place, located by `paths.ts` (app root = the
-nearest directory with `package.json`, overridable with `APP_ROOT`). `pino` and `semver` are external in the xmcp
+`src/public`, `src/groovy`, `src/petriflow/snapshot` and `src/skills` are read in place, located by `paths.ts` (app root =
+the nearest directory with `package.json` other than the generated `.xmcp/adapter`, which holds xmcp's own
+`package.json`; overridable with `APP_ROOT`). `pino` and `semver` are external in the xmcp
 bundle so the process has a single copy of each.
 
 ## Admin console (`src/admin-ui/`)

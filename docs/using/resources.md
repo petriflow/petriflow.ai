@@ -18,6 +18,11 @@ conversation or read them directly. URIs use the `petriflow://` scheme and mirro
 | `petriflow://versions/{version}/components/{component}` | `application/json` | One component definition |
 | `petriflow://versions/{version}/examples` | `application/json` | Example processes |
 | `petriflow://versions/{version}/examples/{app}/{example}` | `application/xml` | One example process |
+| `petriflow://modeling-principles` | `text/markdown` | Principles for designing processes and applications |
+
+`petriflow://modeling-principles` does not depend on the Petriflow version, so it has no `{version}` placeholder. It is
+the same text as the `get_modeling_principles` tool and the reference file of the `create-process`
+[skill](using/skills.md).
 
 Structured payloads are JSON text rather than binary blobs, so a client can render or diff them. XSD and XML resources
 are returned as text with the matching MIME type.

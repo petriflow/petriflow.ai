@@ -198,7 +198,7 @@ PETRIFLOW_DISABLED_TOOLS=get_action,get_component,get_element,get_example,list_a
 Validation rule names: `valid-version`, `unique-ids`, `valid-identifiers`, `valid-process-identifier`,
 `unique-action-ids`, `arc-direction`, `arc-connectivity`, `place-tokens`, `action-validation`.
 
-Tool names: `list_versions`, `get_overview`, `get_schema`, `list_elements`, `get_element`, `list_actions`,
+Tool names: `list_versions`, `get_overview`, `get_modeling_principles`, `get_schema`, `list_elements`, `get_element`, `list_actions`,
 `get_action`, `list_components`, `get_component`, `list_examples`, `get_example`, `validate_process`, `validate_action`,
 `generate_app_manifest`.
 

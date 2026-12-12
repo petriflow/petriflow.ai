@@ -78,7 +78,9 @@ your client's documentation lists.
 
 ## What the client sees
 
-After connecting, the client lists 14 tools and 11 resource templates. A sensible first conversation:
+After connecting, the client lists 15 tools, 10 resource templates, the resources `petriflow://versions` and
+`petriflow://modeling-principles` next to the files of the 3 [skills](using/skills.md) (`skill://…`), and, if it supports
+MCP skills, the skills themselves. A sensible first conversation:
 
 1. `list_versions`: confirm which Petriflow release is active.
 2. `get_overview`: load the language concepts before modelling.
@@ -86,7 +88,7 @@ After connecting, the client lists 14 tools and 11 resource templates. A sensibl
 4. `validate_process`: check a process you just wrote.
 
 The server sends tool descriptions and resource titles to the client, so the model can pick tools without extra
-prompting. Full details are in [Tools](using/tools.md) and [Resources](using/resources.md).
+prompting. Full details are in [Tools](using/tools.md), [Resources](using/resources.md) and [Skills](using/skills.md).
 
 ## Remote and containerised servers
 

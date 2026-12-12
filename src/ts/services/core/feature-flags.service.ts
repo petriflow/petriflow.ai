@@ -18,6 +18,7 @@ export const knownToolNames = [
   "list_actions",
   "get_example",
   "get_overview",
+  "get_modeling_principles",
   "list_examples",
   "list_versions",
   "validate_process",

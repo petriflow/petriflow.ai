@@ -7,6 +7,7 @@
 - [Connect a client](getting-started/connect-a-client.md)
 - [Tools](using/tools.md)
 - [Resources](using/resources.md)
+- [Skills](using/skills.md)
 - [Validation](using/validation.md)
 - [Versions and modes](using/versions-and-modes.md)
 - [Application packaging](operations/application-packaging.md)
