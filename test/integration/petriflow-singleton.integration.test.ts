@@ -11,6 +11,10 @@ interface JsonRpcResponse {
     structuredContent?: {
       versions?: Array<{version: string; latest: boolean}>;
     };
+    content?: Array<{type: string; text?: string}>;
+    isError?: boolean;
+    contents?: Array<{uri: string; text?: string}>;
+    skills?: Array<{uri: string; frontmatter: {name: string}}>;
   };
   error?: {message: string};
 }
@@ -108,6 +112,10 @@ async function withServer(run: (baseUrl: string) => Promise<void>): Promise<void
 }
 
 async function callTool(baseUrl: string, name: string, args: Record<string, unknown>) {
+  return callRpc(baseUrl, "tools/call", {name, arguments: args});
+}
+
+async function callRpc(baseUrl: string, method: string, params: Record<string, unknown>) {
   const url = `${baseUrl}/mcp`;
   const initializeResponse = await postRpc(url, {
     jsonrpc: "2.0",
@@ -121,8 +129,8 @@ async function callTool(baseUrl: string, name: string, args: Record<string, unkn
   return parseRpcResponse(await postRpc(url, {
     jsonrpc: "2.0",
     id: 2,
-    method: "tools/call",
-    params: {name, arguments: args},
+    method,
+    params,
   }, sessionId));
 }
 
@@ -150,6 +158,28 @@ test.skipIf(!serverPath)(
 
       const syncResponse = await fetch(`${baseUrl}/admin/petriflow/sync`, {method: "POST"});
       expect(syncResponse.status).toBe(404);
+    });
+  },
+);
+
+test.skipIf(!serverPath)(
+  "serves the skills and the modeling principles through the built XMCP adapter",
+  async () => {
+    const principles = readFileSync(
+      path.join(process.cwd(), "src", "skills", "create-process", "references", "modeling-principles.md"), "utf8");
+
+    await withServer(async (baseUrl) => {
+      // The adapter graph resolves its own paths: .xmcp/adapter/package.json once sent it to .xmcp/adapter/src/skills.
+      const tool = await callTool(baseUrl, "get_modeling_principles", {});
+      expect(tool.result?.isError).toBeFalsy();
+      expect(tool.result?.content?.[0]?.text).toBe(principles);
+
+      const resource = await callRpc(baseUrl, "resources/read", {uri: "petriflow://modeling-principles"});
+      expect(resource.result?.contents?.[0]?.text).toBe(principles);
+
+      const skills = await callRpc(baseUrl, "skills/list", {});
+      expect(skills.result?.skills?.map((skill) => skill.frontmatter.name).sort())
+        .toEqual(["create-action", "create-process", "verify-process"]);
     });
   },
 );

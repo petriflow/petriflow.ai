@@ -43,6 +43,7 @@ For people connecting an AI client.
 | Point Claude, VS Code, or Cursor at the server | [Connect a client](getting-started/connect-a-client.md) |
 | Look up a tool's inputs and output | [Tools](using/tools.md) |
 | Read Petriflow data as MCP resources | [Resources](using/resources.md) |
+| Give an agent playbooks for designing and checking processes | [Skills](using/skills.md) |
 | Know what `validate_process` checks | [Validation](using/validation.md) |
 | Understand `latest`, catalogs, and immutability | [Versions and modes](using/versions-and-modes.md) |
 | Package a cloud NAE application bundle | [Application packaging](operations/application-packaging.md) |

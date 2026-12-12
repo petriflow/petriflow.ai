@@ -24,7 +24,7 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
 ## Tests
 
 - Tests live under `test/`, grouped by area: `services/`, `routes/`, `http/`, `logging/`, `telemetry/`, `integration/`,
-  `abuse/`, `scripts/`, `helpers/`. Do not add tests under `src/`.
+  `abuse/`, `scripts/`, `helpers/`, `skills/`. Do not add tests under `src/`.
 - Use Vitest (`import {expect, test, vi} from "vitest"`); files must match `test/**/*.test.ts` (`vitest.config.mts`).
   `testTimeout` 30 s, `hookTimeout` 60 s, `GROOVY_POOL_SIZE=1` is set for the whole suite (one JVM per test server; the only
   two-daemon test is `test/integration/groovy-pool.integration.test.ts`).
@@ -67,7 +67,9 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
   extensions. A dynamic `import()` in `src/` needs the explicit `.js` extension (nodenext), for example
   `import("./package-batch-valkey.service.js")` in the factory.
 - `src/ts/services/core/paths.ts` is the only place that locates files: app root = `APP_ROOT` or the nearest ancestor with
-  `package.json`; groovy/public/snapshot are used in place under `src/`; storage and cache default to `<appRoot>/storage`
+  `package.json`, skipping directories inside `.xmcp` (xmcp writes `{"type":"commonjs"}` into `.xmcp/adapter/package.json`,
+  which once sent the adapter graph to `.xmcp/adapter/src/...`; services whose singleton the main graph creates first hid
+  it); groovy/public/snapshot/skills are used in place under `src/`; storage and cache default to `<appRoot>/storage`
   and `<appRoot>/cache.json` (`PETRIFLOW_STORAGE_DIR`, `PETRIFLOW_CACHE_FILE`) and are `path.resolve`d (as is
   `PACKAGE_BATCH_DIR` in `config.service.ts`). Do not use `__dirname` for assets.
 - `xmcp.config.ts` keeps `libxmljs5` external and also externalizes `pino` and `semver`, so the process has one copy of
@@ -443,6 +445,30 @@ function.
   segments create templates. Petriflow resources are grouped under `(petriflow)/versions/`. Every dynamic resource handler
   must export a default handler and, for a `{version}` parameter, `complete` from the shared version-completion service.
 - Resources and tools call the same Petriflow data service. Structured payloads are JSON text resources.
+- `(petriflow)/modeling-principles.ts` is the one static resource besides `versions` (`petriflow://modeling-principles`,
+  version-independent); it and the tool `get_modeling_principles` read the text through `modeling-principles.service.ts`.
+
+## Skills (`src/skills/`)
+
+- xmcp 1.14 loads `src/skills/` by default (`paths.skills` is not set in `xmcp.config.ts`) and compiles every file into the
+  adapter: each becomes a `skill://<name>/<path>` resource, listed by `skills/list` / `skills/get` (MCP Skills extension).
+  `xmcp build` fails when a folder name differs from the frontmatter `name`, `description` is empty or over 1024
+  characters, or a file is not addressable. Keep `<` and `>` out of the frontmatter.
+- Skills: `create-process` (with `references/modeling-principles.md`), `create-action`, `verify-process`. They came from
+  `netgrif/ai-code` and were adapted: served to anonymous clients, so they must not rely on a local NAE, `engine-mcp`,
+  another project's `AGENTS.md` or deployment. They name only tools in `knownToolNames`, only skills in `src/skills/`, and
+  `validate_process`'s `appId`. Their method (principles, architecture gate, validation as definition of done, the
+  `processes/<app_name>/` conventions) is the point; change it only on request.
+- `create-process/references/modeling-principles.md` is the single source of the modeling principles: the skill serves it
+  as `skill://…`, `get_modeling_principles` and `petriflow://modeling-principles` read it at runtime through
+  `paths.skillsDir`, so the image copies `src/skills`. It stands alone (tested in `modeling-principles.service.test.ts`: no
+  reference to a skill): it carries a short version of the "Indexed fields" and "Global roles" rules, whose full version
+  with the skill's working steps stays in `create-process/SKILL.md`; change both together.
+- `test/skills/skill-lint.ts` (`lintSkills(dir, toolNames, {allowedNames})`) checks the frontmatter rules (description a
+  single-line plain scalar), every tool-like and skill-like name in the whole text, `references/…` files (code spans and
+  links) and NAE/other-project words; `skills.test.ts` runs it on `src/skills`, `skill-lint.test.ts` proves each check on
+  hostile fixtures. A backticked XML id that looks like a tool (`validate_order`) goes into `allowedNames`. `test/integration/petriflow-singleton.integration.test.ts` checks the tool,
+  the resource and `skills/list` through the built adapter.
 
 ## Validation rules
 
@@ -471,7 +497,7 @@ function.
   numeric, PID 1 `/sbin/tini --`, `CMD node --enable-source-maps dist/ts/index.js`, `STOPSIGNAL SIGTERM`, `EXPOSE 3000 9090`,
   `HOST=0.0.0.0`, `INTERNAL_HOST=0.0.0.0`, `PACKAGE_BATCH_DIR=/app/batches`, `PETRIFLOW_CACHE_FILE=/app/storage/cache.json`,
   `NODE_OPTIONS=--require /app/dist/ts/telemetry/telemetry.js`, `JAVA_HOME=/usr/lib/jvm/default-jvm`. Layout `/app/{package.json,
-  node_modules (production only),.xmcp,dist,src/groovy,src/public,src/admin-ui,src/petriflow}`; everything resolves through `paths.ts`, so
+  node_modules (production only),.xmcp,dist,src/groovy,src/public,src/admin-ui,src/petriflow,src/skills}`; everything resolves through `paths.ts`, so
   the working directory does not matter. No build tools in the runtime stage: the JVM is a **JRE only**
   (`openjdk21-jre-headless`; the Groovy launcher deduces `JAVA_HOME` from `javac`, so the `ENV` is mandatory and `JAVA_HOME` stays
   on the daemon allow-list). Code is **root-owned** (no `--chown`); only `/app/storage` and `/app/batches` belong to 1000.

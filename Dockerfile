@@ -101,6 +101,8 @@ COPY --from=build /app/src/groovy ./src/groovy
 COPY --from=build /app/src/public ./src/public
 COPY --from=build /app/src/admin-ui ./src/admin-ui
 COPY --from=build /app/src/petriflow ./src/petriflow
+# The skills are compiled into .xmcp; get_modeling_principles reads its one reference file from here at runtime.
+COPY --from=build /app/src/skills ./src/skills
 
 # StorageService writes release files and CacheService (REMOTE mode only) cache.json under /app/storage; packaging batches go to /app/batches.
 # These two are the only paths owned by the runtime user (no recursive chown: it would duplicate the whole tree in a layer).

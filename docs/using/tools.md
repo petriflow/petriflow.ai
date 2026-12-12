@@ -1,8 +1,9 @@
 # Tools
 
-The server offers fourteen MCP tools. Every tool that reads language data takes a `version` argument: either a concrete
+The server offers fifteen MCP tools. Every tool that reads language data takes a `version` argument: either a concrete
 SemVer such as `1.0.9`, or `latest`, which resolves through the active version catalog. See
-[Versions and modes](using/versions-and-modes.md).
+[Versions and modes](using/versions-and-modes.md). The one exception is `get_modeling_principles`, whose text does not
+depend on the version.
 
 ## Discovery
 
@@ -11,9 +12,12 @@ SemVer such as `1.0.9`, or `latest`, which resolves through the active version c
 | `list_versions` | — | Every known release: `version`, `releaseDate`, `prerelease`, `latest` |
 | `get_overview` | `version` | The language overview as Markdown: concepts, modelling guidance |
 | `get_schema` | `version` | The complete Petriflow XSD as XML text |
+| `get_modeling_principles` | — | Principles for designing processes and applications as Markdown: atomic transitions, one case per runtime element, cohesion, communication between cases, patterns, review checklist |
 
 Start with `get_overview` if the model is new to Petriflow: it explains the language before any XML is written. Use
-`get_schema` when you need the authoritative element and attribute structure.
+`get_schema` when you need the authoritative element and attribute structure. Read `get_modeling_principles` before
+designing an application with more than one actor or entity; the `create-process` [skill](using/skills.md) relies on
+it.
 
 ## Language data
 
