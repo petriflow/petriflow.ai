@@ -67,7 +67,7 @@ Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5
   extensions. A dynamic `import()` in `src/` needs the explicit `.js` extension (nodenext), for example
   `import("./package-batch-valkey.service.js")` in the factory.
 - `src/ts/services/core/paths.ts` is the only place that locates files: app root = `APP_ROOT` or the nearest ancestor with
-  `package.json`, skipping directories inside `.xmcp` (xmcp writes `{"type":"commonjs"}` into `.xmcp/adapter/package.json`,
+  `package.json`, skipping only the generated `.xmcp/adapter` (xmcp writes `{"type":"commonjs"}` into its `package.json`,
   which once sent the adapter graph to `.xmcp/adapter/src/...`; services whose singleton the main graph creates first hid
   it); groovy/public/snapshot/skills are used in place under `src/`; storage and cache default to `<appRoot>/storage`
   and `<appRoot>/cache.json` (`PETRIFLOW_STORAGE_DIR`, `PETRIFLOW_CACHE_FILE`) and are `path.resolve`d (as is

@@ -198,8 +198,8 @@ same Node ABI and Alpine base as the runtime stage.
 middleware) and then `tsc -p tsconfig.build.json`, which emits CommonJS with source maps to `dist/ts/`. The server starts at
 `dist/ts/index.js` and imports the adapter through the Node `imports` alias `#xmcp/adapter`. Nothing is copied:
 `src/public`, `src/groovy`, `src/petriflow/snapshot` and `src/skills` are read in place, located by `paths.ts` (app root =
-the nearest directory with `package.json` outside `.xmcp`, overridable with `APP_ROOT`; xmcp writes its own
-`package.json` into `.xmcp/adapter`). `pino` and `semver` are external in the xmcp
+the nearest directory with `package.json` other than the generated `.xmcp/adapter`, which holds xmcp's own
+`package.json`; overridable with `APP_ROOT`). `pino` and `semver` are external in the xmcp
 bundle so the process has a single copy of each.
 
 ## Admin console (`src/admin-ui/`)

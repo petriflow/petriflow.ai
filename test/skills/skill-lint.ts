@@ -8,7 +8,8 @@ import path from "node:path";
 
 const TOOL_LIKE = /\b(?:get|list|validate|generate)_[a-z_]+\b/g;
 const SKILL_LIKE = /\b(?:create|verify|generate|test|write)-[a-z]+(?:-[a-z]+)*\b/g;
-const REFERENCE = /(?:`|\]\()(references\/[A-Za-z0-9._-]+)/g;
+// Up to the closing backtick or parenthesis, nested folders included (references/topic/file.md).
+const REFERENCE = /(?:`|\]\()(references\/[A-Za-z0-9._\/-]+)/g;
 /** Tools of a local engine and names of the project the skills came from: a served skill cannot rely on them. */
 const FORBIDDEN = ["engine-mcp", "AGENTS.md", ".mcp.json", "docker compose", "deploy_process", "create_case",
   "execute_task", "create_user", "delete_case", "delete_user", "assign_role", "whoami", "localhost"];
@@ -36,8 +37,10 @@ function frontmatterProblems(skill: string, text: string): string[] {
   const problems: string[] = [];
   if (/^name:\s*(.*)$/m.exec(frontmatter)?.[1].trim() !== skill) problems.push("name must equal the folder name");
   const description = /^description:[ \t]*(.*)$/m.exec(frontmatter)?.[1].trim() ?? "";
-  // Only a one-line plain value can be measured here; xmcp would measure a block or quoted one differently.
-  if (/^[|>"']/.test(description)) problems.push("description must be a single-line plain scalar");
+  // Only a one-line plain value can be measured here; xmcp would measure a block, quoted or continued one differently.
+  // An indented line after it continues the same plain scalar in YAML.
+  const continued = /^description:.*\r?\n[ \t]+\S/m.test(frontmatter);
+  if (continued || /^[|>"']/.test(description)) problems.push("description must be a single-line plain scalar");
   else if (description.length < 1 || description.length > 1024) problems.push("description must be 1 to 1024 characters");
   if (/[<>]/.test(frontmatter.replace(/^description:[ \t]*[|>]/m, ""))) problems.push("frontmatter must not contain < or >");
   return problems;

@@ -62,7 +62,11 @@ Always generate an action in the context of its target process XML.
    location instead of editing the file.
 7. **Validate the process:** run the `verify-process` skill (`validate_process`). It also validates every
    action in the process, so
-   fix anything reported for other actions that your change touches.
+   fix anything reported for other actions that your change touches. When you
+   only return a snippet (step 6), validate a copy of the process XML with the
+   snippet inserted at its location: pass that text to `validate_process`
+   without writing it to the file. Validating the unchanged process, or only
+   `validate_action`, does not check the snippet in its process.
 
 ## Hard constraints
 
@@ -117,6 +121,7 @@ what it does, the API methods used, and the results of `validate_action` and
 
 - Writing API method names or parameters from memory.
 - Skipping `validate_action` and relying only on the process validation.
+- Returning a snippet after validating only the unchanged process file.
 - Expecting `validate_action` to check that field/transition ids exist; it
   compiles the DSL, the process validation checks the ids.
 - Mapping fields the code does not use, or ids that don't exist in the process.

@@ -3,12 +3,12 @@ import path from "node:path";
 
 /**
  * Nearest ancestor of `from` that holds package.json: the repository root in development, /app in the image.
- * Directories inside `.xmcp` are skipped: xmcp writes a `{"type":"commonjs"}` package.json into its generated adapter,
- * and the adapter graph would otherwise resolve every asset below `.xmcp/adapter`.
+ * The generated adapter directory `.xmcp/adapter` is skipped: xmcp writes a `{"type":"commonjs"}` package.json there, and
+ * the adapter graph would otherwise resolve every asset below it. Other directories named `.xmcp` are not special.
  */
 export function findAppRoot(from: string): string {
   for (let dir = from; ; dir = path.dirname(dir)) {
-    const generated = dir.split(path.sep).includes(".xmcp");
+    const generated = path.basename(dir) === "adapter" && path.basename(path.dirname(dir)) === ".xmcp";
     if (!generated && fs.existsSync(path.join(dir, "package.json"))) return dir;
     if (path.dirname(dir) === dir) throw new Error(`package.json not found above ${from}`);
   }

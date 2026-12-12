@@ -256,17 +256,17 @@ repository.
 ```mermaid
 flowchart LR
     subgraph this_app["<app_name>"]
-        process_a["<app_name>/process_a<br/>process-centric"]
-        process_b["<app_name>/process_b<br/>process-centric"]
-        process_c[("<app_name>/process_c<br/>data-centric")]
+        app_name__process_a["<app_name>/process_a<br/>process-centric"]
+        app_name__process_b["<app_name>/process_b<br/>process-centric"]
+        app_name__process_c[("<app_name>/process_c<br/>data-centric")]
     end
     subgraph other_app["<other_app_name>"]
-        process_d[("<other_app_name>/process_d<br/>data-centric")]
+        other_app_name__process_d[("<other_app_name>/process_d<br/>data-centric")]
     end
-    process_a ==>|"creates case"| process_b
-    process_b -->|"channel: <name>"| process_a
-    process_a -.->|"caseRef"| process_c
-    process_b -.->|"taskRef"| process_d
+    app_name__process_a ==>|"creates case"| app_name__process_b
+    app_name__process_b -->|"channel: <name>"| app_name__process_a
+    app_name__process_a -.->|"caseRef"| app_name__process_c
+    app_name__process_b -.->|"taskRef"| other_app_name__process_d
 ```
 
 ## Channels
@@ -279,7 +279,8 @@ flowchart LR
 
 ## Deploy order
 
-1. <process ids, referenced processes first>
+1. <process ids, referenced processes first; processes in a cycle on one line,
+   e.g. `app/gap, app/tap (cycle: creates case, channels counter and finish)`>
 ````
 
 Kind is `data-centric`, `process-centric` (R3) or `standalone` (a process with
@@ -294,8 +295,9 @@ Process map rules (a Mermaid diagram, rendered by GitHub):
 
 - One node per process of the application, plus every process of other
   applications it uses, inside a subgraph titled with that application's name.
-- Node id = process name (snake_case, no `/`). Label = full process id, `<br/>`,
-  kind. Shape by kind: `[("...")]` data-centric, `["..."]` process-centric,
+- Node id = application name, two underscores, process name
+  (`<app_name>__<process_name>`, no `/`), so that `app_a/order` and
+  `app_b/order` are two nodes. Label = full process id, `<br/>`, kind. Shape by kind: `[("...")]` data-centric, `["..."]` process-centric,
   `("...")` standalone.
 - One arrow per relation, from the acting process to its target: `-->` a
   channel, labelled `channel: <name>`; `-.->` a caseRef or taskRef, labelled
@@ -304,8 +306,18 @@ Process map rules (a Mermaid diagram, rendered by GitHub):
 - Use only `flowchart LR`, subgraphs, these shapes and arrows, and quoted
   labels. No styling, click handlers or roles.
 - A single process without links is one node and no arrows.
-- The map, "Channels" and "Dependencies on other applications" must agree. The
-  deploy order lists the targets of the arrows first.
+- The map, "Channels" and "Dependencies on other applications" must agree.
+
+Deploy order: the engine accepts a process even when the processes it uses
+are not deployed yet, but its cases do not work as intended without them. So
+the order is a recommendation, and one thing is required: every process in the
+list, including those of other applications, is deployed before the first case
+is created. Recommended order: data-centric processes first (they reference
+nothing outside themselves, R3), then the targets of the arrows before the
+processes that point to them. Processes that point to each other, directly or
+through others (a coordinator that creates per-user cases which send it a
+channel back, e.g. GAP and TAP), form a cycle: write them as one step on one
+line with the reason; their order within the step does not matter.
 
 ## Form layout
 
@@ -529,10 +541,15 @@ language and in plain words:
 1. **Files:** the process files and application READMEs you wrote, with their
    paths.
 2. **Try it on your engine:** upload the process files in the **Workflow** view
-   of the Netgrif Application Engine, referenced processes first, in the
-   "Deploy order" of the README. For an application package, `generate_app_manifest`
-   writes the application's `manifest.xml`, which is packaged together with the
-   process files.
+   of the Netgrif Application Engine, in the "Deploy order" of the README.
+   Upload all of them, also those of other applications it lists, before you
+   create the first case: a case does not work as intended while a process it
+   uses is missing. For an application package: `generate_app_manifest`
+   returns the application's `manifest.xml` as XML text (it writes no file and
+   builds no ZIP); save that text as `manifest.xml` next to the process files.
+   The ZIP itself is built by this server's packaging endpoint
+   (`POST /applications/package`) from the process files, with or without that
+   manifest.
 3. **What to check:** the first task to open and what to fill in, and the role
    checks (R6) to run with one user per role. Describe only steps you checked
    in the process.

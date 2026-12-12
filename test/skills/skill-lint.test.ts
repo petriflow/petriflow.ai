@@ -64,11 +64,25 @@ test("a block, folded or quoted description is rejected instead of being measure
   }
 });
 
+test("a plain description continued on an indented line is rejected instead of being measured by its first line", () => {
+  skill("create-thing", "Body.", `name: create-thing\ndescription: Short.\n  ${"x".repeat(1100)}`);
+  expect(lintSkills(dir, tools)).toEqual(["create-thing/SKILL.md: description must be a single-line plain scalar"]);
+});
+
 test("a reference to a missing file is found, in a code span and in a link", () => {
   skill("create-thing", "Read `references/missing.md` and [this](references/gone.md).");
   expect(lintSkills(dir, tools)).toEqual([
     "create-thing/SKILL.md: missing references/missing.md",
     "create-thing/SKILL.md: missing references/gone.md",
+  ]);
+});
+
+test("a nested reference is checked to its file name, not cut at the folder", () => {
+  skill("create-thing", "Read `references/topic/missing.md` and [this](references/topic/gone.md).");
+  mkdirSync(path.join(dir, "create-thing", "references", "topic"));
+  expect(lintSkills(dir, tools)).toEqual([
+    "create-thing/SKILL.md: missing references/topic/missing.md",
+    "create-thing/SKILL.md: missing references/topic/gone.md",
   ]);
 });
 
