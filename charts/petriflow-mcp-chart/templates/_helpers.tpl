@@ -42,7 +42,8 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{- define "petriflow-mcp.valkeyFullname" -}}
-{{- printf "%s-valkey" (include "petriflow-mcp.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- /* 56 + "-valkey" = 63: truncate the base, never the suffix, or a long name collides with the server's. */}}
+{{- printf "%s-valkey" (include "petriflow-mcp.fullname" . | trunc 56 | trimSuffix "-") }}
 {{- end }}
 
 {{- define "petriflow-mcp.valkeySelectorLabels" -}}
@@ -107,6 +108,8 @@ key: {{ $auth.secretKey }}
 {{- else }}
 - name: VALKEY_ADDRESSES
   value: {{ printf "%s:6379" (include "petriflow-mcp.valkeyFullname" .) | quote }}
+- name: VALKEY_TLS
+  value: "false"
 {{- $password = include "petriflow-mcp.valkeyBundledPassword" . | fromYaml }}
 {{- end }}
 {{- if $password }}

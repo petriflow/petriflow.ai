@@ -185,14 +185,18 @@ in [Observability](operations/observability.md).
 
 ## Hardening recommendations
 
-The Helm chart ships these defaults; anything your cluster needs on top goes in your values.
+The Helm chart applies the pod-level items by default (non-root, read-only root filesystem, no privilege escalation, no
+capabilities, default seccomp, no service-account token, memory and CPU limits). It ships the **NetworkPolicy and the
+PodDisruptionBudget disabled** (`networkPolicy.enabled`, `podDisruptionBudget.enabled`), so the three items marked
+*operator requirement* below are yours: turn those switches on and add the rules in your values, or provide an equivalent
+control in your cluster. Everything at the ingress is yours as well.
 
 - Run as non-root with a numeric uid (`runAsUser: 1000`, `runAsNonRoot: true`), `readOnlyRootFilesystem: true`,
   `allowPrivilegeEscalation: false`, drop all capabilities, default seccomp profile.
 - No service-account token mounted, no secrets mounted except those listed above, no Docker socket.
-- Admission to the internal port limited to the kubelet and the metrics scraper (NetworkPolicy, security group).
-- Egress limited to Valkey and the OTLP collector (none at all in `LOCAL` without telemetry).
-- Memory and CPU limits and a restart policy; a PodDisruptionBudget for replicated deployments.
+- Admission to the internal port limited to the kubelet and the metrics scraper (NetworkPolicy, security group). *Operator requirement.*
+- Egress limited to Valkey and the OTLP collector (none at all in `LOCAL` without telemetry). *Operator requirement.*
+- Memory and CPU limits and a restart policy (the chart sets them); a PodDisruptionBudget for replicated deployments (*operator requirement*).
 - TLS, request-size and **rate limiting at the ingress**: the server has per-client quotas for uploads and batches, but
   no general request rate limit. Also at the ingress: rate limiting of batch creation and of requests with unknown batch
   ids (each costs one store round trip, `DELETE` is outside the upload limits), and a CORS policy if browsers call `/mcp`

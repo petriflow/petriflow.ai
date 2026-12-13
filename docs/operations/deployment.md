@@ -127,7 +127,7 @@ setups:
   authenticates with a password. The chart generates that password once, keeps it across upgrades (the Secret
   `<release>-valkey` survives `helm uninstall`) and reuses it through Helm's `lookup`. Use
   `valkey.bundled.auth.existingSecret` for your own Secret, or `auth.enabled: false` to turn authentication off (then
-  enable the `networkPolicy`). To rotate the password delete the Secret and restart both workloads.
+  enable the `networkPolicy`). To rotate the generated password, see [Rotating the password](#rotating-the-generated-password).
 
 In both Valkey modes the chart sets `VALKEY_ADDRESSES`, `VALKEY_MODE`, `VALKEY_TLS`, `VALKEY_USERNAME` and
 `VALKEY_PASSWORD` itself and refuses an `env` list that sets them; set `VALKEY_KEY_PREFIX` and the timeouts in `env`.
@@ -146,6 +146,25 @@ spec:
     syncOptions:
       - RespectIgnoreDifferences=true
 ```
+
+#### Rotating the generated password
+
+Deleting the Secret is not enough: nothing recreates it until the chart is rendered again, and both workloads need it to
+start. Recreate it **before** restarting either workload (a pod restarted in between stays in
+`CreateContainerConfigError`). With the release name `petriflow-mcp`:
+
+1. Delete the Secret: `kubectl -n petriflow delete secret petriflow-mcp-valkey`. The running pods keep serving with the old
+   password in their environment; only the batch endpoints answer 503 once Valkey restarts.
+2. Render the chart again so a new random password is created:
+   - Helm: run the same `helm upgrade` (or `helm install`) command as before. The chart finds no Secret and generates one.
+   - Argo CD: sync the Application (`argocd app sync petriflow-mcp`, or wait for automated self-heal). `ignoreDifferences`
+     only protects an existing Secret; a missing one is created.
+3. Check that the Secret exists again, then restart Valkey first and the server after it:
+   `kubectl -n petriflow rollout restart deployment/petriflow-mcp-valkey` and
+   `kubectl -n petriflow rollout restart deployment/petriflow-mcp`.
+
+Restarting Valkey drops the batches it holds (they are ephemeral). With `valkey.bundled.auth.existingSecret`, rotate the
+Secret you own and restart both workloads.
 
 ### What the chart deliberately does not do
 

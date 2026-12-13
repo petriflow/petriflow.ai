@@ -198,7 +198,9 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          NAMESPACE="${DOCKERHUB_IMAGE%%/*}"
+          # DOCKERHUB_IMAGE may carry the Docker Hub host (docker.io/netgrif/x); the namespace is the first path segment after it.
+          IMAGE_PATH="$(sed -E 's#^(index\.|registry-1\.)?docker\.io/##' <<< "${DOCKERHUB_IMAGE}")"
+          NAMESPACE="${IMAGE_PATH%%/*}"
           echo "${DOCKERHUB_TOKEN}" | helm registry login registry-1.docker.io --username "${DOCKERHUB_USERNAME}" --password-stdin
           # Chart.yaml carries the same version as package.json: the chart test above fails the release otherwise.
           helm package charts/petriflow-mcp-chart --destination dist-chart

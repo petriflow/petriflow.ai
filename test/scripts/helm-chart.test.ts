@@ -221,9 +221,23 @@ describe.skipIf(!helmAvailable)("petriflow-mcp chart", () => {
     // server side: address and password reference, never the password value
     const deployment = render("--show-only", "templates/deployment.yaml", "--set", "valkey.mode=bundled");
     expect(deployment).toMatch(/name: VALKEY_ADDRESSES\s+value: "petriflow-mcp-valkey:6379"/);
+    // The bundled Valkey speaks plain text; an explicit env entry beats a VALKEY_TLS=true that envFrom might bring.
+    expect(deployment).toMatch(/name: VALKEY_TLS\s+value: "false"/);
     expect(deployment).toMatch(/name: VALKEY_PASSWORD\s+valueFrom:\s+secretKeyRef:\s+name: petriflow-mcp-valkey\s+key: password/);
     expect(valkey).toMatch(/name: VALKEY_PASSWORD\s+valueFrom:\s+secretKeyRef:\s+name: petriflow-mcp-valkey/);
     expect(valkey).toContain("$(VALKEY_PASSWORD)");
+  });
+
+  test("bundled valkey keeps its own name when the server name is at the 63 character limit", () => {
+    const long = "p".repeat(63);
+    const nameOf = (file: string, ...args: string[]) =>
+      /^metadata:\s+name: (\S+)/m.exec(render("--show-only", file, "--set", `fullnameOverride=${long}`, ...args))?.[1];
+    const server = nameOf("templates/service.yaml");
+    const valkey = nameOf("templates/valkey-service.yaml", "--set", "valkey.mode=bundled");
+    expect(server).toBe(long);
+    expect(valkey).toMatch(/-valkey$/);
+    expect(valkey!.length).toBeLessThanOrEqual(63);
+    expect(valkey).not.toBe(server); // same kind and name would make the two Services overwrite each other
   });
 
   test("bundled valkey data volume size is configurable", () => {
