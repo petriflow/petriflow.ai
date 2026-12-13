@@ -1,0 +1,24 @@
+{{- if and (eq (include "petriflow-mcp.valkeyMode" .) "bundled") .Values.networkPolicy.enabled }}
+# Only the server may reach Valkey; Valkey may reach nothing (no egress rule).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "petriflow-mcp.valkeyFullname" . }}
+  labels:
+    {{- include "petriflow-mcp.valkeyLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "petriflow-mcp.valkeySelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "petriflow-mcp.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: 6379
+          protocol: TCP
+{{- end }}

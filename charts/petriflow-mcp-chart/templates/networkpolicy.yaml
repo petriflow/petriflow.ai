@@ -1,0 +1,37 @@
+{{- if .Values.networkPolicy.enabled }}
+# Deliberate opt-in: with empty lists everything is denied; the deployer adds the rules through values.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "petriflow-mcp.fullname" . }}
+  labels:
+    {{- include "petriflow-mcp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "petriflow-mcp.selectorLabels" . | nindent 6 }}
+  # Both types, always: an empty egress list alone would leave egress open.
+  policyTypes:
+    - Ingress
+    - Egress
+  {{- with .Values.networkPolicy.ingress }}
+  ingress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- $bundled := eq (include "petriflow-mcp.valkeyMode" .) "bundled" }}
+  {{- if or .Values.networkPolicy.egress $bundled }}
+  egress:
+    {{- with .Values.networkPolicy.egress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if $bundled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "petriflow-mcp.valkeySelectorLabels" . | nindent 14 }}
+      ports:
+        - port: 6379
+          protocol: TCP
+    {{- end }}
+  {{- end }}
+{{- end }}

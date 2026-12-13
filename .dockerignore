@@ -21,6 +21,7 @@ batches
 coverage
 docs
 internal-docs
+charts
 test
 vitest.config.mts
 TODOs.md

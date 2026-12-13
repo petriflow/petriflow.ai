@@ -517,3 +517,26 @@ function.
   `conformance.sh` not run in CI.
 - `scripts/`: `conformance.sh <image>` (container contract, three containers incl. a writable-root one that proves file
   permissions: code not writable by uid 1000, no `javac`), `load.mjs`, `capacity.mjs`, `ci-assert-no-skips.mjs`, `lib.mjs`.
+
+## Helm chart (`charts/petriflow-mcp-chart/`)
+
+- Generic chart for the image, published by `release.yml` as `oci://registry-1.docker.io/<namespace>/petriflow-mcp-chart`
+  under the project version (`Chart.yaml` `version` = `appVersion` = `package.json` version; a test enforces it, bump all
+  three together). It is named
+  `-chart` on purpose: `helm push` names the repository after the chart, and `petriflow-mcp` would overwrite image tags.
+  Kubernetes objects are still `petriflow-mcp` (the helper uses a constant, not `.Chart.Name`). Helm 3.8+ compatible; no
+  Helm 4-only features.
+- No environment data in `values.yaml` or `templates/` (hosts, CIDRs, storage classes, cluster names): a test scans for it.
+  The chart holds no user-supplied secret; the one secret it creates is the generated bundled Valkey password.
+- Tests: `test/scripts/helm-chart.test.ts`, **offline** (`helm lint` / `helm template` only: no cluster, no registry, no
+  `--validate`, no `lookup` dependence). `helm` in the guarded list of `scripts/ci-assert-no-skips.mjs` makes CI fail when the
+  binary is missing. A new value goes into `values.yaml`, a test and the Kubernetes section of `docs/operations/deployment.md`.
+- The Service publishes port 3000 only; 9090 is pod-only (probes, PodMonitor). Never add it to a Service or Ingress.
+- Valkey: `valkey.mode` is `none` / `external` / `bundled`. In the two Valkey modes the chart owns `VALKEY_ADDRESSES`,
+  `VALKEY_MODE`, `VALKEY_TLS`, `VALKEY_USERNAME`, `VALKEY_PASSWORD` and fails the render when `env` sets them. The bundled
+  Valkey Service is `ClusterIP` with no value to change that; it has no persistence and no HA (`external` is for that).
+- The bundled password is generated with `lookup` and kept (`helm.sh/resource-policy: keep`). `lookup` is empty in
+  `helm template` and under Argo CD, so the Application needs `ignoreDifferences` on that Secret's `/data` plus
+  `RespectIgnoreDifferences=true` (documented). Do not put checksum annotations on pod templates: a random value would
+  restart pods on every render.
+- Selectors include `app.kubernetes.io/component` (`server` / `valkey`); the two workloads share name and instance.

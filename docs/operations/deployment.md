@@ -3,7 +3,8 @@
 The server is one container with **two ports**: a public one for clients and an internal one for probes, metrics and
 admin. Everything a deployer needs to rely on (image facts, probes, shutdown timing, writable paths, sizing) is in the
 [deployment contract](operations/deployment-contract.md); this page shows how to apply it with Docker and a reverse proxy.
-For Kubernetes manifests, see the deployment repository; this repository publishes none.
+For Kubernetes, install the chart published as `oci://registry-1.docker.io/netgrif/petriflow-mcp-chart` (see
+[Kubernetes](#kubernetes)); environment-specific values live in your own deployment repository.
 
 ## Container
 
@@ -50,6 +51,139 @@ In `LOCAL` mode `/app/storage` is rebuilt at every start, so a tmpfs is enough. 
 tmpfs; use `mode=1777` there. A [conformance script](https://github.com/petriflow/petriflow.ai/blob/main/scripts/conformance.sh)
 published with the project runs this posture against an image; see the
 [deployment contract](operations/deployment-contract.md#conformance-script).
+
+## Kubernetes
+
+The project publishes a Helm chart that follows the [deployment contract](operations/deployment-contract.md): read-only
+root filesystem, uid 1000, probes on the internal port, a 40 s termination grace period, and writable `emptyDir` volumes for
+`/app/storage`, `/app/batches` and `/tmp`. It contains no environment data (hosts, CIDRs, storage classes, secrets): those
+come from your values. Helm 3.8 or newer is needed for OCI charts.
+
+```bash
+helm install petriflow-mcp oci://registry-1.docker.io/netgrif/petriflow-mcp-chart \
+  --version 1.1.2 --namespace petriflow --create-namespace -f values.yaml
+```
+
+The chart version equals the server version, and `image.tag` follows it, so upgrading the chart upgrades the server. Use
+the release name `petriflow-mcp`: the objects are named after it.
+
+| Value | Default | Meaning |
+|---|---|---|
+| `image.tag` | chart version | Pin a different image build |
+| `replicaCount` | `1` | More than one needs Valkey (`valkey.mode` other than `none`) |
+| `env` | `[]` | Environment variables as `{name, value}` (see [Configuration](getting-started/configuration.md)) |
+| `envFrom` | `[]` | Config maps or Secrets to load as environment |
+| `resources` | 500m / 1 Gi requested, 2 CPU / 2 Gi limit, 2 Gi ephemeral storage requested | Match `GROOVY_POOL_SIZE` to the CPU limit |
+| `storage.sizeLimit`, `batches.sizeLimit`, `tmp.sizeLimit` | `256Mi`, `1Gi`, `256Mi` | Size of the `emptyDir` volumes; raise `batches` together with `PACKAGE_MAX_RETAINED_BYTES` |
+| `terminationGracePeriodSeconds` | `40` | Must exceed `SHUTDOWN_DELAY_MS + SHUTDOWN_GRACE_MS` |
+| `ingress.*` | disabled | See [Ingress](#ingress) |
+| `podDisruptionBudget.enabled` | `false` | A budget of `minAvailable: 1` blocks node drains with a single replica |
+| `networkPolicy.enabled` | `false` | Denies all ingress and egress until you add rules |
+| `podMonitor.enabled` | `false` | Prometheus Operator `PodMonitor` on the internal port (needs `OTEL_METRICS_EXPORTER=prometheus` in `env`) |
+| `valkey.mode` | `none` | `none`, `external` or `bundled`; see [Valkey](#valkey) |
+| `valkey.external.*` | empty | `addresses`, `clusterMode`, `tls`, `username`, `passwordSecret` |
+| `valkey.bundled.*` | `maxmemory: 320mb`, `auth.enabled: true`, 256 Mi / 512 Mi memory, image `valkey/valkey:8` | Size, password handling and image of the bundled instance; keep `maxmemory` at or above `PACKAGE_MAX_RETAINED_BYTES` and below the memory limit |
+
+### Ingress
+
+The Ingress is opt-in (`ingress.enabled`) and has no default class, host or TLS. It routes to the public port only; the
+internal port never appears in it. A host without `paths` routes `/`, which is enough: the public port answers 404 for
+everything it does not serve.
+
+```yaml
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    # /mcp can stream and uploads are large: keep the proxy from buffering or timing out
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-body-size: "55m"   # above PACKAGE_MAX_BYTES (50 MiB)
+  hosts:
+    - host: mcp.example.org
+  tls:
+    - secretName: mcp-tls
+      hosts: [mcp.example.org]
+env:
+  - name: TRUST_PROXY
+    value: "10.0.0.0/8"   # your ingress controller's address range
+```
+
+Other ingress controllers have their own equivalents of the annotations. TLS and rate limiting belong to the ingress (see
+the [hardening list](operations/deployment-contract.md#hardening-recommendations)); set `TRUST_PROXY`, otherwise every
+client shares one quota.
+
+### Valkey
+
+Batch endpoints need a shared store as soon as there is more than one replica (see [Scaling](operations/scaling.md)). Three
+setups:
+
+- **`none`** (default): the filesystem batch store in an `emptyDir`. One replica; batches are lost when the pod is replaced.
+- **`external`**: connect to a Valkey you run. Set `valkey.external.addresses` (`["host:6379"]`), `clusterMode` for a
+  cluster, `tls`, `username`, and `passwordSecret.name` / `key` for a Secret you own. High availability is this mode's job.
+- **`bundled`**: one Valkey instance in the same release. It is reachable **only inside the cluster** (a `ClusterIP`
+  Service, never published), keeps everything in memory (`noeviction`, no persistence, no high availability) and
+  authenticates with a password. The chart generates that password once, keeps it across upgrades (the Secret
+  `<release>-valkey` survives `helm uninstall`) and reuses it through Helm's `lookup`. Use
+  `valkey.bundled.auth.existingSecret` for your own Secret, or `auth.enabled: false` to turn authentication off (then
+  enable the `networkPolicy`). To rotate the generated password, see [Rotating the password](#rotating-the-generated-password).
+
+In both Valkey modes the chart sets `VALKEY_ADDRESSES`, `VALKEY_MODE`, `VALKEY_TLS`, `VALKEY_USERNAME` and
+`VALKEY_PASSWORD` itself and refuses an `env` list that sets them; set `VALKEY_KEY_PREFIX` and the timeouts in `env`.
+
+**Argo CD** renders charts without access to the cluster, so `lookup` finds nothing and a generated password would change
+on every render. Tell Argo to keep what the cluster holds:
+
+```yaml
+spec:
+  ignoreDifferences:
+    - group: ""
+      kind: Secret
+      name: petriflow-mcp-valkey   # <release>-valkey
+      jsonPointers: [/data]
+  syncPolicy:
+    syncOptions:
+      - RespectIgnoreDifferences=true
+```
+
+#### Rotating the generated password
+
+Deleting the Secret is not enough: nothing recreates it until the chart is rendered again, and both workloads need it to
+start. Recreate it **before** restarting either workload (a pod restarted in between stays in
+`CreateContainerConfigError`). With the release name `petriflow-mcp`:
+
+1. Delete the Secret: `kubectl -n petriflow delete secret petriflow-mcp-valkey`. The running pods keep serving with the old
+   password in their environment; only the batch endpoints answer 503 once Valkey restarts.
+2. Render the chart again so a new random password is created:
+   - Helm: run the same `helm upgrade` (or `helm install`) command as before. The chart finds no Secret and generates one.
+   - Argo CD: sync the Application (`argocd app sync petriflow-mcp`, or wait for automated self-heal). `ignoreDifferences`
+     only protects an existing Secret; a missing one is created.
+3. Check that the Secret exists again, then restart Valkey first and the server after it:
+   `kubectl -n petriflow rollout restart deployment/petriflow-mcp-valkey` and
+   `kubectl -n petriflow rollout restart deployment/petriflow-mcp`.
+
+Restarting Valkey drops the batches it holds (they are ephemeral). With `valkey.bundled.auth.existingSecret`, rotate the
+Secret you own and restart both workloads.
+
+### What the chart deliberately does not do
+
+- The Service exposes port 3000 only. Port 9090 (probes, metrics, admin API) is pod-only; scrape it with the `PodMonitor`.
+- It holds no secret that you supply. Pass such values with `envFrom` or `passwordSecret` from a Secret you own; the only
+  secret the chart creates is the generated password of the bundled Valkey.
+- With `networkPolicy.enabled` it denies everything and adds only the server and bundled Valkey rules between each other;
+  allow the ingress controller, Prometheus, DNS and any external Valkey or OTLP endpoint in `networkPolicy.ingress` and
+  `networkPolicy.egress`.
+
+### Argo CD
+
+Install the chart as a multi-source Application (Argo CD 2.6 or newer): the chart from the OCI repository
+(`repoURL: registry-1.docker.io/netgrif`, `chart: petriflow-mcp-chart`, `targetRevision` the version) and the values from
+your git repository through `ref: values` and `$values/path/to/values.yaml`. Register the Docker Hub repository in Argo CD
+as a Helm repository with OCI enabled.
+
+Anonymous pulls from Docker Hub are rate limited per source address; authenticate if you pull often. This also applies to
+the `valkey/valkey` image of the bundled mode.
 
 ## Health and readiness
 

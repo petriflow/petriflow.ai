@@ -41,6 +41,12 @@ test("fails when a Groovy, Valkey or integration test was skipped", () => {
   }
 });
 
+test("fails when the Helm chart tests were skipped (helm missing on the runner)", () => {
+  const outcome = run(file("scripts/helm-chart.test.ts", result("passed", "a"), result("skipped", "b")));
+  expect(outcome.code).toBe(1);
+  expect(outcome.stderr).toContain("suite b");
+});
+
 test("fails when a guarded file ran no tests, or the report has no guarded file", () => {
   expect(run(file("services/action-validation.groovy.test.ts")).code).toBe(1);
   expect(run(file("services/other.test.ts", result("passed", "x"))).code).toBe(1);

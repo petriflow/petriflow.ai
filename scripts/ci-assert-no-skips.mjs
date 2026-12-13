@@ -5,7 +5,8 @@
 import {readFileSync} from "node:fs";
 
 // Matched against the path below test/, so a checkout directory called "groovy-integration" does not guard every file.
-const GUARDED_FILES = /groovy|valkey|integration|multi-instance|hardening|telemetry|abuse|readiness|filesystem|application-package/i;
+// "helm" is the chart test, which skips itself when the helm binary is missing.
+const GUARDED_FILES = /groovy|valkey|integration|multi-instance|hardening|telemetry|abuse|readiness|filesystem|application-package|helm/i;
 // Tests that need an unprivileged uid (chmod does not stop root) skip themselves under root. That is acceptable only when
 // the guard itself runs as root, i.e. the same CI job; CI_ASSERT_AS_ROOT overrides the uid for the script's own test.
 const ROOT_ONLY = /read-only directory|unwritable|becomes unwritable/;

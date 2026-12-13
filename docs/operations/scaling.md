@@ -21,6 +21,7 @@ period must respect the [shutdown timeline](operations/deployment-contract.md#sh
 
 `PACKAGE_BATCH_STORE=auto` (the default) picks **Valkey when `VALKEY_ADDRESSES` is set, otherwise the filesystem**; it
 never picks the in-memory store. The store is created on the first batch request, so startup never waits for Valkey.
+The Helm chart can run Valkey for you or connect to an existing one (see [Kubernetes](operations/deployment.md#valkey)).
 
 | Scenario | Store | Behaviour |
 |---|---|---|

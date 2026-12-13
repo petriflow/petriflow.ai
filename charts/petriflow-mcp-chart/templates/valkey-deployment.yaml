@@ -1,0 +1,82 @@
+{{- if eq (include "petriflow-mcp.valkeyMode" .) "bundled" }}
+{{- $v := .Values.valkey.bundled }}
+{{- $password := include "petriflow-mcp.valkeyBundledPassword" . | fromYaml }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "petriflow-mcp.valkeyFullname" . }}
+  labels:
+    {{- include "petriflow-mcp.valkeyLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # No persistence: a second instance during a rollout would split the data.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "petriflow-mcp.valkeySelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "petriflow-mcp.valkeyLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $v.podSecurityContext | nindent 8 }}
+      containers:
+        - name: valkey
+          image: {{ printf "%s:%s" $v.image.repository $v.image.tag | quote }}
+          securityContext:
+            {{- toYaml $v.securityContext | nindent 12 }}
+          args:
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - {{ $v.maxmemory | quote }}
+            - --maxmemory-policy
+            - noeviction
+            {{- if $password }}
+            - --requirepass
+            - $(VALKEY_PASSWORD)
+            {{- else }}
+            # Without a password the default protected mode would refuse every pod. Pair this with a NetworkPolicy.
+            - --protected-mode
+            - "no"
+            {{- end }}
+          {{- if $password }}
+          env:
+            {{- include "petriflow-mcp.valkeyPasswordEnv" $password | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: valkey
+              containerPort: 6379
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: valkey
+            failureThreshold: 30
+            periodSeconds: 2
+          readinessProbe:
+            tcpSocket:
+              port: valkey
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: valkey
+            periodSeconds: 20
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: {{ $v.dataSizeLimit }}
+{{- end }}
