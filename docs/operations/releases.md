@@ -40,4 +40,24 @@ Deployments pin an image tag. When upgrading:
   variable is capped at 2147483647; `TRUST_PROXY` rejects `/0` ranges and zone ids); relative paths are resolved against
   the working directory; `OTEL_PROPAGATORS` defaults to `none` (a caller's `traceparent` is ignored unless you opt in);
   the image no longer contains a JDK, its code is root-owned, and a custom image must keep `JAVA_HOME` pointing at the
-  JRE; set `TRUST_PROXY` for your ingress (see the changelog's *Unreleased* section for the full list).
+  JRE; set `TRUST_PROXY` for your ingress (see the 2.0.0 section of the changelog for the full list).
+
+### Upgrading from 1.x to 2.0
+
+2.0.0 is the hardening release. Tool names, arguments and output shapes did not change, but the deployment contract did:
+
+- **Probes:** `/health` and `/ready` are on the internal port 9090 only (404 on port 3000). Update Docker health checks and
+  Kubernetes probes, and never publish 9090 to the internet.
+- **Container:** the image runs as uid:gid `1000:1000` under `tini`. Mount a writable `/app/storage` and a writable
+  `/app/batches`; the application code is read-only for the server user. Set the termination grace period above
+  `SHUTDOWN_DELAY_MS + SHUTDOWN_GRACE_MS` (30 s by default) plus a few seconds.
+- **Ingress:** set `TRUST_PROXY` to your proxy's address range or its exact hop count, otherwise all clients behind the
+  proxy share one packaging quota. Add TLS and request rate limits at the ingress.
+- **Logs:** lines have a text `level`, an ISO `time` and an `event` field; update parsers and alerts that matched message
+  text.
+- **Configuration:** all variables are validated at startup and an invalid value stops the process; `OTEL_PROPAGATORS`
+  defaults to `none`; the default `PACKAGE_BATCH_DIR` moved into the storage directory (the image sets its own path).
+- **Security:** releases up to 1.1.2 allowed code execution through the Groovy validators and a freeze through crafted XML;
+  upgrade as soon as possible (see [SECURITY.md](https://github.com/petriflow/petriflow.ai/blob/main/SECURITY.md)).
+- **New, optional:** the admin API and console (`ADMIN_TOKEN`), the Valkey batch store and the
+  [Helm chart](operations/deployment.md#kubernetes).

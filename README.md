@@ -31,7 +31,7 @@ With Docker (the image sets `HOST=0.0.0.0` and `INTERNAL_HOST=0.0.0.0`; publish 
 
 ```bash
 docker run --rm -p 127.0.0.1:3000:3000 -p 127.0.0.1:9090:9090 \
-  -v petriflow-storage:/app/storage netgrif/petriflow-mcp:1.1.2
+  -v petriflow-storage:/app/storage netgrif/petriflow-mcp:2.0.0
 curl http://127.0.0.1:9090/ready
 ```
 

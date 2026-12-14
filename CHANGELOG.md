@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-This release hardens the server for anonymous use on the public internet. Read the **Changed** section before upgrading:
-health endpoints, the admin endpoint, the container user and the build moved.
+## [2.0.0] - 2026-12-14
+
+This release hardens the server for anonymous use on the public internet. It is a major release: read the **Changed**
+section and the [upgrade notes](docs/operations/releases.md) before upgrading from 1.x. Health endpoints, the admin
+endpoint, the container user, the log format and the build moved. Tool names, arguments and output shapes are unchanged.
 
 ### Documentation
 
@@ -68,6 +71,11 @@ health endpoints, the admin endpoint, the container user and the build moved.
 
 ### Added
 
+- **Modeling guidance for agents.** New tool `get_modeling_principles` and resource `petriflow://modeling-principles`
+  (version independent) return the Petriflow modeling principles. The server also serves three skills, `create-process`,
+  `create-action` and `verify-process`, as `skill://<name>/…` resources through `skills/list` and `skills/get` (MCP Skills
+  extension). They describe the method (principles, architecture check, validation as the definition of done) and only use
+  tools this server provides. Tools: 15 (was 14 in 1.1.2).
 - **Helm chart** `petriflow-mcp-chart`, published with every release as an OCI artefact at
   `oci://registry-1.docker.io/netgrif/petriflow-mcp-chart` (same version as the image). It follows the deployment contract,
   has an opt-in Ingress, PodDisruptionBudget, NetworkPolicy and PodMonitor, and covers three Valkey setups: none, an
