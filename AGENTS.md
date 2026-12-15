@@ -450,6 +450,12 @@ function.
   segments create templates. Petriflow resources are grouped under `(petriflow)/versions/`. Every dynamic resource handler
   must export a default handler and, for a `{version}` parameter, `complete` from the shared version-completion service.
 - Resources and tools call the same Petriflow data service. Structured payloads are JSON text resources.
+- A resource handler returns `textResource(uri, metadata, text)` (`services/mcp/resource-content.ts`), never a plain string:
+  xmcp turns a string into `{uri, text}` and drops the metadata `mimeType`. `uri` is rebuilt from the handler's
+  parameters (xmcp passes them undecoded, so it equals the requested URI). `petriflow-singleton.integration.test.ts`
+  reads every resource and checks `uri` and `mimeType`.
+- `template.instructions` in `xmcp.config.ts` is sent to every client at `initialize`: keep it short, vendor-neutral and
+  naming only tools in `knownToolNames` (the same integration test checks the names).
 - `(petriflow)/modeling-principles.ts` is the one static resource besides `versions` (`petriflow://modeling-principles`,
   version-independent); it and the tool `get_modeling_principles` read the text through `modeling-principles.service.ts`.
 

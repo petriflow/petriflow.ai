@@ -1,6 +1,7 @@
 import {InferSchema} from "xmcp";
 import {z} from "zod";
 import petriflowDataService from "../../../../services/petriflow/petriflow-data.service";
+import {textResource, type TextResourceResult} from "../../../../services/mcp/resource-content";
 import versionCompletions from "../../../../services/petriflow/version-completions.service";
 
 export const schema = {
@@ -16,6 +17,6 @@ export const metadata = {
   mimeType: "application/json",
 };
 
-export default function listElements({version}: InferSchema<typeof schema>): string {
-  return JSON.stringify({elements: petriflowDataService.listElements(version)}, null, 2);
+export default function listElements({version}: InferSchema<typeof schema>): TextResourceResult {
+  return textResource(`petriflow://versions/${version}/elements`, metadata, JSON.stringify({elements: petriflowDataService.listElements(version)}, null, 2));
 }

@@ -109,7 +109,8 @@ MCP skills, the skills themselves. A sensible first conversation:
 4. `validate_process`: check a process you just wrote.
 
 The server sends tool descriptions and resource titles to the client, so the model can pick tools without extra
-prompting. Full details are in [Tools](using/tools.md), [Resources](using/resources.md) and [Skills](using/skills.md).
+prompting. At connect time it also sends short instructions: look the language up instead of writing XML from memory,
+validate every process and action, and follow the skills when the client has them. Every tool is marked read-only. Full details are in [Tools](using/tools.md), [Resources](using/resources.md) and [Skills](using/skills.md).
 
 ## Remote and containerised servers
 

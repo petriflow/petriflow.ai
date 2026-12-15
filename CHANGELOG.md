@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the three skills, in Claude Code, claude.ai chat, the desktop app and Cowork. The repository is its marketplace
   (`/plugin marketplace add petriflow/petriflow.ai`). The plugin is prepared for Anthropic's plugin directory.
 - `pnpm sync:skills` copies `src/skills` into the plugin; a test fails when the copy differs.
+- Server instructions sent at connect time: look the language up instead of writing XML from memory, validate every
+  process and action, follow the skills when the client has them.
 
 ### Fixed
 
@@ -20,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, because the tool metadata used the key
   `annotation` that xmcp does not read. Every tool is now announced as read-only with its own title, so clients no longer
   treat the tools as ones that change data.
+- `resources/read` returned the content without its `mimeType` (xmcp drops it when a handler returns plain text), so a
+  client could not tell the XSD schema from JSON or Markdown. Every resource now answers with its URI and the MIME type it
+  is listed with.
 
 ### Changed
 

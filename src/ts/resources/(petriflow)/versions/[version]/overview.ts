@@ -1,5 +1,6 @@
 import {InferSchema} from "xmcp";
 import petriflowDataService from "../../../../services/petriflow/petriflow-data.service";
+import {textResource, type TextResourceResult} from "../../../../services/mcp/resource-content";
 import versionCompletions from "../../../../services/petriflow/version-completions.service";
 import {z} from "zod";
 
@@ -16,6 +17,6 @@ export const metadata = {
   mimeType: "text/markdown",
 };
 
-export default function getOverview({version}: InferSchema<typeof schema>) {
-  return petriflowDataService.getOverview(version);
+export default function getOverview({version}: InferSchema<typeof schema>): TextResourceResult {
+  return textResource(`petriflow://versions/${version}/overview`, metadata, petriflowDataService.getOverview(version));
 }

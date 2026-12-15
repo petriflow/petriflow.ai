@@ -205,6 +205,56 @@ test.skipIf(!serverPath)(
   },
 );
 
+test.skipIf(!serverPath)(
+  "gives clients short instructions that name only tools this server has",
+  async () => {
+    await withServer(async (baseUrl) => {
+      const response = await parseRpcResponse(await postRpc(`${baseUrl}/mcp`, {
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: {protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {name: "integration-test", version: "1.0.0"}},
+      }));
+      const instructions = (response.result as {instructions?: string} | undefined)?.instructions ?? "";
+      expect(instructions).toContain("validate_process");
+      expect(instructions.length).toBeLessThan(1200);
+      const named = instructions.match(/\b(?:get|list|validate|generate)_[a-z_]+\b/g) ?? [];
+      expect(named.filter((name) => !(knownToolNames as readonly string[]).includes(name))).toEqual([]);
+    });
+  },
+);
+
+test.skipIf(!serverPath)(
+  "reads every resource with the uri it was asked for and the mimeType it is listed with",
+  async () => {
+    // xmcp drops the metadata mimeType when a handler returns a plain string, so the handlers return full contents.
+    const filled: Record<string, string> = {
+      version: "latest", action: "make", component: "button-style", element: "data", app: "covid_testing", example: "person",
+    };
+    await withServer(async (baseUrl) => {
+      const listed = (await callRpc(baseUrl, "resources/list", {})).result as {resources: Array<{uri: string; mimeType?: string}>};
+      const templates = (await callRpc(baseUrl, "resources/templates/list", {})).result as
+        {resourceTemplates: Array<{uriTemplate: string; mimeType?: string}>};
+      const cases = [
+        ...listed.resources.filter((resource) => !resource.uri.startsWith("skill://")),
+        ...templates.resourceTemplates.map((template) => ({
+          uri: template.uriTemplate.replace(/\{(\w+)\}/g, (_, name: string) => filled[name]),
+          mimeType: template.mimeType,
+        })),
+      ];
+      expect(cases.length).toBe(12);
+      for (const {uri, mimeType} of cases) {
+        expect(mimeType, uri).toMatch(/^(application\/(json|xml)|text\/markdown)$/);
+        const read = await callRpc(baseUrl, "resources/read", {uri});
+        expect(read.error, uri).toBeUndefined();
+        const contents = read.result?.contents as Array<{uri: string; mimeType?: string; text?: string}>;
+        expect(contents, uri).toHaveLength(1);
+        expect(contents[0], uri).toMatchObject({uri, mimeType});
+        expect(contents[0].text?.length, uri).toBeGreaterThan(0);
+      }
+    });
+  },
+  60_000,
+);
+
 test.skipIf(!serverPath || !hasGroovy)(
   "never runs code from an action: not through validate_action and not through packaging with validate=true",
   async () => {

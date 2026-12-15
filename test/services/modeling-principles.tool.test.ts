@@ -9,5 +9,7 @@ test("the tool returns the modeling principles as Markdown", async () => {
 
 test("the resource returns the same text as the tool", async () => {
   expect(resourceMetadata).toMatchObject({name: "modeling-principles", mimeType: "text/markdown"});
-  expect(readModelingPrinciples()).toBe(await getModelingPrinciples());
+  expect(readModelingPrinciples()).toEqual({contents: [{
+    uri: "petriflow://modeling-principles", mimeType: "text/markdown", text: await getModelingPrinciples(),
+  }]});
 });
