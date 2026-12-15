@@ -1,9 +1,9 @@
 ---
 name: create-action
 description: Writes and validates Petriflow actions, the Groovy code that runs on process events, using the Petriflow Action API. Use when writing or changing an action inside a specific process XML, e.g. "compute the total when the price changes", "create a case when this task finishes", "hide a field after approval", or any reaction to data set/get or task assign/finish/cancel/delegate events. Not for designing a new process or its net (use create-process).
-compatibility: Served by the Petriflow MCP server and requires its tools.
+compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
 # Create Petriflow Action
@@ -21,6 +21,22 @@ of an `<event>`. It has two parts:
    API methods are available directly.
 
 Always generate an action in the context of its target process XML.
+
+## Without a workspace
+
+Some clients cannot read or write files (a chat without a project folder).
+Then the target process is XML in the conversation, and the steps stay the
+same:
+
+- Step 1 reads the process XML the user pasted or that you wrote in this
+  conversation. If there is none, ask the user to paste it; never guess ids.
+- Step 6 returns the action as a snippet with its location (event, phase).
+  Give the whole process with the action inserted, as one XML code block, when
+  the user asks for it or when the change touches more than one place.
+- Step 7 validates the process text with the action inserted
+  (`validate_process`), as described there for snippets.
+- Ids of other processes (step 5) come from what the user pasted; ask for any
+  id you cannot check.
 
 ## Steps
 

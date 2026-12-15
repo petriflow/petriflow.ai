@@ -7,7 +7,8 @@ Docker image, a runtime bundle, and a GitHub Release.
 ## Versioning
 
 `package.json` holds the version, and the Helm chart repeats it (`version` and `appVersion` in `Chart.yaml`, enforced by
-`test/scripts/helm-chart.test.ts`): one number for the image, the bundle and the chart. A release is a `vX.Y.Z` tag that
+`test/scripts/helm-chart.test.ts`), as does the Claude plugin (`plugins/claude/.claude-plugin/plugin.json`, enforced by
+`test/scripts/claude-plugin.test.ts`): one number for the image, the bundle, the chart and the plugin. A release is a `vX.Y.Z` tag that
 matches it exactly; the workflow rejects a tag whose version differs, so a mistaken tag fails before anything is published.
 
 - **Major** — breaking changes to tool names, arguments, or output shape
@@ -59,8 +60,10 @@ cluster-mode Valkey tests (`VALKEY_CLUSTER_ADDRESSES`) and the load and capacity
 
 ## Cutting a release
 
-1. Set the version in `package.json` **and** in `charts/petriflow-mcp-chart/Chart.yaml` (`version` and `appVersion`), and
-   update `CHANGELOG.md`. A test fails if the chart and `package.json` disagree.
+1. Set the version in `package.json`, in `charts/petriflow-mcp-chart/Chart.yaml` (`version` and `appVersion`) **and** in
+   `plugins/claude/.claude-plugin/plugin.json` (`version`), and update `CHANGELOG.md`. A test fails if the chart or the
+   plugin and `package.json` disagree. The Claude plugin reaches users from `main` (the marketplace in this repository and
+   the plugin directory both follow `main`); Claude Code users move to new plugin content when `version` changes.
 2. Commit and push to `main`.
 3. Tag and push:
 

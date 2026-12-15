@@ -22,7 +22,8 @@
     "start": "node --enable-source-maps dist/ts/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
-    "dev": "pnpm build && pnpm start"
+    "dev": "pnpm build && pnpm start",
+    "sync:skills": "node scripts/sync-skills.mjs"
   },
   "dependencies": {
     "@fastify/multipart": "^10.1.9",

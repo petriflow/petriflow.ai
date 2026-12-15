@@ -17,6 +17,8 @@ const FORBIDDEN = ["engine-mcp", "AGENTS.md", ".mcp.json", "docker compose", "de
 export interface LintOptions {
   /** Names that look like tools but are not, e.g. an XML id `validate_order` a skill mentions on purpose. */
   allowedNames?: readonly string[];
+  /** Lines every SKILL.md must contain exactly, e.g. a section heading each skill must have. */
+  requiredSections?: readonly string[];
 }
 
 function markdownFiles(dir: string): string[] {
@@ -58,6 +60,8 @@ export function lintSkills(skillsDir: string, toolNames: readonly string[], opti
       const text = readFileSync(file, "utf8");
       const problems = [
         ...(file === skillFile ? frontmatterProblems(skill, text) : []),
+        ...(file === skillFile ? (options.requiredSections ?? []) : [])
+          .filter(line => !text.split(/\r?\n/).includes(line)).map(line => `missing section ${line}`),
         ...unique([...text.matchAll(TOOL_LIKE)].map(match => match[0]))
           .filter(name => !known.has(name)).map(name => `unknown tool ${name}`),
         ...unique([...text.matchAll(SKILL_LIKE)].map(match => match[0]))

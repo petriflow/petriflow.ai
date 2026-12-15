@@ -22,6 +22,8 @@ coverage
 docs
 internal-docs
 charts
+plugins
+.claude-plugin
 test
 vitest.config.mts
 TODOs.md

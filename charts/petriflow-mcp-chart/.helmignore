@@ -3,3 +3,4 @@ dist-chart/
 .git
 .gitignore
 .DS_Store
+DOCKER_OVERVIEW.md

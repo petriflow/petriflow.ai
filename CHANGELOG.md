@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Claude plugin `petriflow` in `plugins/claude`: connects the public server `https://ai.petriflow.org/mcp` and installs
+  the three skills, in Claude Code, claude.ai chat, the desktop app and Cowork. The repository is its marketplace
+  (`/plugin marketplace add petriflow/petriflow.ai`). The plugin is prepared for Anthropic's plugin directory.
+- `pnpm sync:skills` copies `src/skills` into the plugin; a test fails when the copy differs.
+
+### Changed
+
+- Skills 0.3.0: each skill has a "Without a workspace" section and works in a client without files (a chat): processes
+  and READMEs are given as complete blocks with their paths, existing processes are pasted by the user, and the XML is
+  validated as handed over. The `compatibility` line names the public server, and no wording claims which server
+  delivered the skill.
+
 ## [2.0.0] - 2026-12-14
 
 This release hardens the server for anonymous use on the public internet. It is a major release: read the **Changed**

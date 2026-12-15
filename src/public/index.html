@@ -127,6 +127,25 @@
       margin: 0 0 12px;
     }
 
+    h3 {
+      font-size: 0.95rem;
+      margin: 20px 0 10px;
+    }
+
+    section ul {
+      color: var(--text-muted);
+      margin: 0 0 12px;
+      padding-left: 20px;
+    }
+
+    section li {
+      margin-bottom: 6px;
+    }
+
+    section li strong {
+      color: var(--text);
+    }
+
     a {
       color: var(--accent);
       text-decoration: none;
@@ -367,6 +386,16 @@
     <h2>Connect from an AI tool</h2>
     <div class="client-list">
 
+      <details class="client">
+        <summary>Claude (plugin)</summary>
+        <div class="client-body">
+          <p>
+            For the public server, the <a href="#claude-plugin">Claude plugin</a> sets up the connection and the skills
+            in one step, in Claude Code and in claude.ai.
+          </p>
+        </div>
+      </details>
+
       <details class="client" open>
         <summary>Claude Code (CLI)</summary>
         <div class="client-body">
@@ -458,6 +487,95 @@
       </details>
 
     </div>
+  </section>
+
+  <section id="claude-plugin">
+    <h2>Claude plugin</h2>
+    <p>
+      The <strong>Petriflow</strong> plugin for Claude connects the public server
+      <code>https://ai.petriflow.org/mcp</code> and adds three skills that guide Claude from a business requirement to
+      validated process XML. It works in Claude Code, in claude.ai chat, in the Claude desktop app and in Cowork. The
+      server needs no account and no sign-in.
+    </p>
+
+    <h3 id="claude-plugin-install">Install</h3>
+    <div class="client-list">
+      <details class="client" open>
+        <summary>Claude Code</summary>
+        <div class="client-body">
+          <p>Add this repository as a plugin marketplace, then install the plugin:</p>
+          <div class="code-wrap">
+            <pre><code>/plugin marketplace add petriflow/petriflow.ai
+/plugin install petriflow@petriflow</code></pre>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+        </div>
+      </details>
+      <details class="client" open>
+        <summary>claude.ai and the Claude desktop app</summary>
+        <div class="client-body">
+          <p>
+            Open <strong>Customize &rarr; Plugins</strong>, choose <strong>Add marketplace</strong>, enter
+            <code>petriflow/petriflow.ai</code> and add the <strong>Petriflow</strong> plugin. Then open the plugin and
+            connect the <strong>petriflow</strong> connector under <strong>Connectors</strong>.
+          </p>
+        </div>
+      </details>
+    </div>
+
+    <h3 id="claude-plugin-skills">What you get</h3>
+    <ul>
+      <li><strong>The <code>petriflow</code> connector</strong>: the tools listed <a href="#tools">below</a>, for the
+        Petriflow language and its validators.</li>
+      <li><strong><code>create-process</code></strong>: turns a requirement into one or more processes. Claude analyses
+        it, proposes an architecture and waits for your approval, then writes and validates the XML and keeps an
+        application README with a process map.</li>
+      <li><strong><code>create-action</code></strong>: writes and validates the Groovy code of one action inside a
+        process.</li>
+      <li><strong><code>verify-process</code></strong>: validates a process and proposes fixes for what the validator
+        reports.</li>
+    </ul>
+    <p>
+      The skills work in a project folder (Claude Code, Cowork) and in a plain chat, where Claude gives every process as
+      a complete XML block for you to save. They write and validate processes but do not deploy them: Claude ends with
+      the steps to upload the files to your Netgrif Application Engine.
+    </p>
+
+    <h3 id="claude-plugin-usage">Use it</h3>
+    <p>Ask in your own words, for example:</p>
+    <ul>
+      <li>&ldquo;Create a leave request process: employees request leave, their manager approves it, HR records it.&rdquo;</li>
+      <li>&ldquo;Add an action that computes the total when the price or the quantity changes.&rdquo;</li>
+      <li>&ldquo;Validate this process and fix what is wrong.&rdquo;</li>
+    </ul>
+    <p>
+      The plugin always uses the public server. To work with your own deployment, connect your client to its
+      <code>/mcp</code> endpoint as shown <a href="#connect">above</a>: the server offers the same tools and serves the
+      same skills over MCP. Source and issues:
+      <a href="https://github.com/petriflow/petriflow.ai/tree/main/plugins/claude" target="_blank" rel="noopener">plugin
+        on GitHub</a>.
+    </p>
+  </section>
+
+  <section id="privacy">
+    <h2>Data and privacy (public server)</h2>
+    <p>
+      This applies to the public server at <code>ai.petriflow.org</code>, which the Claude plugin uses. A server you run
+      yourself is governed by your own operator.
+    </p>
+    <ul>
+      <li><strong>What is sent:</strong> what the AI tool needs for your request: lookups in the Petriflow language
+        data, and the process XML, action code or application files you ask it to validate or package. Do not put
+        secrets into processes you validate.</li>
+      <li><strong>Who runs the server:</strong> NETGRIF, s.r.o., on servers in a data centre in Lithuania (provider
+        Time4VPS), reached through an ingress.</li>
+      <li><strong>What is stored:</strong> nothing, except application packaging batches, which are temporary and deleted
+        automatically when they expire.</li>
+      <li><strong>Logs and telemetry</strong> stay on the server and are kept for 30 days. Logs contain the client IP
+        address; the content you send is never written to the logs.</li>
+      <li><strong>Use:</strong> the data is not given to third parties, not used for marketing and not used by Netgrif
+        for any other purpose.</li>
+    </ul>
   </section>
 
   <section id="tools">

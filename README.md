@@ -6,6 +6,11 @@ with [xmcp](https://xmcp.dev) + Fastify. It exposes Petriflow tools to MCP-compa
 See the [documentation](docs/README.md) for using and running the server. Contributor and maintainer guides are in
 [internal-docs](internal-docs/README.md).
 
+**Use it with Claude:** this repository is also a Claude plugin marketplace. The [Petriflow plugin](plugins/claude/README.md)
+connects the public server `https://ai.petriflow.org/mcp` and installs the skills, in Claude Code
+(`/plugin marketplace add petriflow/petriflow.ai`, then `/plugin install petriflow@petriflow`) and in claude.ai
+(**Customize › Plugins › Add marketplace**).
+
 ## Getting Started
 
 Requires Node.js 26 and pnpm 12.16.1. Action validation needs Java 21 and Groovy 5.0.5 on `PATH` (the Docker image has

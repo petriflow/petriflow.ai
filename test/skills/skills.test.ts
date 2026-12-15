@@ -17,5 +17,6 @@ test("the three skills are present", () => {
 });
 
 test("the served skills pass the lint", () => {
-  expect(lintSkills(paths.skillsDir, knownToolNames)).toEqual([]);
+  // Every skill must also work in a client without a filesystem (a chat): each says how in this section.
+  expect(lintSkills(paths.skillsDir, knownToolNames, {requiredSections: ["## Without a workspace"]})).toEqual([]);
 });

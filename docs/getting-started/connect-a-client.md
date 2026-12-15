@@ -29,6 +29,27 @@ end in `/mcp`, not `/`) or at the internal port.
 
 Configuration formats differ between clients. These are the current shapes for the common ones.
 
+### Claude (plugin)
+
+For Claude there is a plugin that connects the public server `https://ai.petriflow.org/mcp` and installs the three
+[skills](using/skills.md) in one step. It works in Claude Code, in claude.ai chat, in the Claude desktop app and in
+Cowork.
+
+- **Claude Code:**
+
+  ```
+  /plugin marketplace add petriflow/petriflow.ai
+  /plugin install petriflow@petriflow
+  ```
+
+- **claude.ai and the desktop app:** open **Customize › Plugins**, choose **Add marketplace**, enter
+  `petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **petriflow**
+  connector under **Connectors**; it needs no sign-in.
+
+The plugin always uses the public server. To use your own deployment with Claude, configure the server directly (Claude
+Code: `claude mcp add --transport http petriflow https://your-host/mcp`); the skills then come from the server itself.
+The plugin follows the released version of this project.
+
 ### VS Code
 
 `.vscode/mcp.json` in a workspace, or the user-level equivalent:
