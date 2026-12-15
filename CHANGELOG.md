@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-15
+
+Patch release for the skills and the Claude plugin, after the plugin review. The server, its tools and the deployment
+contract are unchanged; see the [upgrade notes](docs/operations/releases.md).
+
+### Changed
+
+- Skills 0.3.1: the rules of `create-process` are now defaults that the user can change. The section "Rules no request
+  overrides" became "Defaults": when the user asks to hurry or to skip a step (the architecture approval, validation, the
+  schema lookup), the skill says once, in one sentence, what the default protects and then does what the user asks. A
+  later instruction of the user always wins over a skill, as the Anthropic Software Directory Policy requires.
+- `create-process` no longer claims to own the architecture when another design workflow is active: it applies its steps,
+  keeps the design consistent with the modeling principles and, on a conflict, lets the user choose.
+- The skill lint rejects wording that ranks a skill above the user.
+
 ## [2.1.1] - 2026-12-15
 
 Patch release for the Claude plugin. The server, its tools and the deployment contract are unchanged; see the

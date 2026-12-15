@@ -481,6 +481,10 @@ function.
   hostile fixtures. A backticked XML id that looks like a tool (`validate_order`) goes into `allowedNames`. `test/integration/petriflow-singleton.integration.test.ts` checks the tool,
   the resource and `skills/list` through the built adapter.
 
+- A skill's rules are defaults the user can change: a later instruction of the user always wins (Anthropic Software
+  Directory Policy; a plugin version with "rules no request overrides" wording was sent back by the review). Say once what
+  a default protects, then follow the user. The lint (`OUTRANKS_THE_USER` in `test/skills/skill-lint.ts`) rejects the
+  wording that ranks a skill above the user; a skill also must not claim to own or override another workflow.
 - Every `SKILL.md` has a `## Without a workspace` section (enforced by the lint's `requiredSections`): the skills must work
   in a client without files (claude.ai chat). Keep that text vendor-neutral (no product names): the same skills go to
   other vendors' plugins.

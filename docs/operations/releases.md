@@ -42,6 +42,13 @@ Deployments pin an image tag. When upgrading:
   the image no longer contains a JDK, its code is root-owned, and a custom image must keep `JAVA_HOME` pointing at the
   JRE; set `TRUST_PROXY` for your ingress (see the 2.0.0 section of the changelog for the full list).
 
+### Upgrading from 2.1.1 to 2.1.2
+
+No action is needed for a server deployment: nothing changed in the server, its configuration or its tools. The served
+skills changed (0.3.1): `create-process` treats its rules as defaults, so an agent follows a user who asks to skip the
+architecture approval or the validation, after saying once what the step protects. Claude plugin users get the new
+skills with plugin version 2.1.2.
+
 ### Upgrading from 2.1.0 to 2.1.1
 
 No action is needed for a server deployment: nothing changed in the server, its configuration or its tools. The Claude

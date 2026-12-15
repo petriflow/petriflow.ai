@@ -11,7 +11,7 @@ docker run --rm \
   -p 127.0.0.1:3000:3000 \
   -p 127.0.0.1:9090:9090 \
   -v petriflow-storage:/app/storage \
-  netgrif/petriflow-mcp:2.1.1
+  netgrif/petriflow-mcp:2.1.2
 ```
 
 The image already contains the bundled Petriflow release, a Java 21 JRE (no compiler), and Groovy 5.0.5, so every tool
@@ -36,7 +36,7 @@ requests (up to about 30 s; a second `Ctrl-C` or `SIGTERM` during the first 5 s 
 variable stops the container with `Invalid configuration:` and exit code 1. For a hardened run and a production setup, see
 [Deployment](operations/deployment.md).
 
-Use a version tag in production (`2.1.1`), not `latest`. Stable releases also publish `latest`; prereleases do not.
+Use a version tag in production (`2.1.2`), not `latest`. Stable releases also publish `latest`; prereleases do not.
 
 ## Runtime bundle
 
@@ -44,7 +44,7 @@ Each GitHub release attaches `petriflow-mcp-vX.Y.Z-linux-alpine-node26.tar.gz`, 
 `node_modules` from the image's `/app` directory.
 
 ```bash
-tar -xzf petriflow-mcp-v2.1.1-linux-alpine-node26.tar.gz -C /opt/petriflow-mcp
+tar -xzf petriflow-mcp-v2.1.2-linux-alpine-node26.tar.gz -C /opt/petriflow-mcp
 cd /opt/petriflow-mcp
 node --enable-source-maps dist/ts/index.js
 ```

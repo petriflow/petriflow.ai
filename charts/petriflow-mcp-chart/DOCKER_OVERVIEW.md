@@ -34,7 +34,7 @@ Helm 3.8 or newer is needed for OCI charts.
 
 ```bash
 helm install petriflow-mcp oci://registry-1.docker.io/netgrif/petriflow-mcp-chart \
-  --version 2.1.1 --namespace petriflow --create-namespace
+  --version 2.1.2 --namespace petriflow --create-namespace
 ```
 
 The chart version equals the server version, and `image.tag` defaults to the chart's `appVersion`, so upgrading the chart
@@ -104,7 +104,7 @@ ingress:
 
 ```bash
 helm upgrade --install petriflow-mcp oci://registry-1.docker.io/netgrif/petriflow-mcp-chart \
-  --version 2.1.1 -n petriflow -f values.yaml
+  --version 2.1.2 -n petriflow -f values.yaml
 ```
 
 | Value | Default | Meaning |

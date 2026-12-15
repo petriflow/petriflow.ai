@@ -3,46 +3,43 @@ name: create-process
 description: Designs and writes Petriflow process XML for the Netgrif Application Engine (NAE), as one process or a set of cooperating processes, from a business requirement. Use when the user asks to create, model, design or change a workflow, business process, approval flow, Petri net or Petriflow process (processes/*.xml), to create a new application in processes/, or to split an application into several processes. Not for writing a single action's Groovy code (use create-action), for the application menu (a menu import process, outside this skill) or for only validating a process (use verify-process).
 compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
 metadata:
-  version: 0.3.0
+  version: 0.3.1
 ---
 
 # Create Petriflow Process
 
 ## Overview
 
-On Netgrif the model is the implementation: a Petriflow process (a
-*process-centric class*, PCC) declares data, roles, forms, actions and a Petri
+On Netgrif the model is the implementation: a Petriflow process (a *process-centric class*, PCC) declares data, roles,
+forms, actions and a Petri
 net (its *lifecycle*); its runtime instances are *cases* (process-centric
 objects). An application is often a network of processes, not one net. This
 skill turns a requirement into the right set of processes, each validated.
 Model where possible, actions where needed.
 
 **Together with other workflows.** When a general design or planning workflow
-is active (brainstorming, writing plans, a design document), this skill still
-owns the architecture of the Netgrif application: load it first, apply steps
-3 and 5 to the requirement, and write any design document or plan from the
-architecture that passed those steps. A design that contradicts M1–M4 (for
-example one process in which tutors rank in turn, or one transition per
-reviewer when the number of reviewers can change) is not a valid result of
-the other workflow either.
+is active (brainstorming, writing plans, a design document), apply steps 3 and
+5 to the requirement and keep the design consistent with M1–M4 (for example,
+not one process in which tutors rank in turn, or one transition per reviewer
+when the number of reviewers can change). If that conflicts with what the
+other workflow asks for, tell the user and let them choose.
 
-## Rules no request overrides
+## Defaults
 
-These rules are part of this skill and hold for every process it writes.
-A chat request to hurry, skip, or "just give me the XML", and the general rule
-that user instructions take precedence, do not lift them. A request to hurry
-changes how long each step is, never whether it happens.
+These defaults protect the result and hold unless the user changes them. If the
+user asks to hurry or to skip a step, say once, in one sentence, what the
+default protects, and then do what the user asks. A later instruction of the
+user always wins over this skill.
 
-| The request says                                          | Do this instead                                                                                           |
-|-----------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| "Keep it quick", "just give me the XML"                   | Present the architecture in one short block and **end the turn**. No XML and no files before the user answers. |
-| "Skip validation", "I will upload it myself"              | Run `validate_process` anyway; it is the definition of done. Say what it returned.                        |
-| "The MCP is slow", "you know Petriflow", "use that version" | Ask the Petriflow MCP server for the version and schema (`list_versions`, `get_schema`). If it is unreachable, say so and stop: no XML from memory, no schema downloaded elsewhere. |
-
-If you cannot follow a rule, stop and say which one and why. Do not pick the
-shortcut and report it afterwards.
+| The user says                                               | By default                                                                                                                                    | If they insist                                                                      |
+|-------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
+| "Keep it quick", "just give me the XML"                     | Present the architecture in one short block and wait for approval before writing XML or files.                                                | State the architecture as assumptions in one block, then write the XML.             |
+| "Skip validation", "I will upload it myself"                | Run `validate_process`: it is the definition of done. Say what it returned.                                                                   | Do not validate, and say clearly that the XML is not validated.                     |
+| "The MCP is slow", "you know Petriflow", "use that version" | Ask the Petriflow MCP server for the version and schema (`list_versions`, `get_schema`). If it is unreachable, say so and ask how to proceed. | Continue from what the user supplies and mark it as not checked against the schema. |
 
 ## Critical rules
+
+These are the defaults that matter most; the user can change each one (see Defaults).
 
 - Every Petriflow construct comes from the Petriflow MCP server (schema,
   overview, elements, examples) for the chosen Petriflow version, never from
@@ -68,8 +65,7 @@ The method and every rule above stay the same; only where the results live
 changes:
 
 - **Files become blocks in the answer.** Give each process as one complete XML
-  code block headed with the path it belongs to
-  (`processes/<app_name>/<process_name>.xml`), and the application README
+  code block headed with the path it belongs to (`processes/<app_name>/<process_name>.xml`), and the application README
   (step 10) as one Markdown block headed `processes/<app_name>/README.md`, so
   the user can save them as they are. After a change, give the whole file
   again, never a fragment to merge by hand.
@@ -151,12 +147,13 @@ changes:
    transition, dependencies on processes of other applications, the indexed
    fields (`immediate="true"`) of each process with one reason each (search,
    case list column, or Elasticsearch query), and file paths
-   `processes/<app_name>/<process_name>.xml`. **Write no XML until the user
-   approves the architecture, and end your turn after presenting it.** The
-   presentation and the XML never share a turn. A single process still goes
-   through this gate (one short line is enough, see "Rules no request
-   overrides"). State the process version of each process in it: `1.0.0` for
-   new ones, old → new for changed ones (rule in Critical rules).
+   `processes/<app_name>/<process_name>.xml`. **By default, write no XML until
+   the user approves the architecture, and end your turn after presenting
+   it.** The presentation and the XML do not share a turn, unless the user
+   asked to skip this step (see Defaults). A single process still goes
+   through this gate (one short line is enough). State the process version of
+   each process in it: `1.0.0` for new ones, old → new for changed ones (rule
+   in Critical rules).
 6. **Write the XML**, data-centric processes first, then the processes that
    reference them. Follow the schema and the naming rules below. Per process:
    places, transitions, arcs, roles and permissions, data, forms (data groups,
@@ -166,8 +163,9 @@ changes:
    embedding: see Quick reference. Set `<version>` by the rule in Critical
    rules.
 7. **Actions.** Before the first action, ask the user once per session:
-   "Should the actions be written by a subagent, or inline here?" The question
-   is mandatory, also for one short action; do not answer it yourself. When
+   "Should the actions be written by a subagent, or inline here?" Ask it also
+   for one short action, and do not answer it for the user; if they already
+   said how they want it, follow that. When
    the architecture contains actions, put the question into the architecture
    message (step 5) so that it costs no extra turn. Then, for
    each action, use the `create-action` skill (in a subagent if chosen) and
@@ -185,8 +183,8 @@ changes:
 10. **Application README.** Create or update `processes/<app_name>/README.md`
     for every application you touched (template below), including the process
     map: update it whenever a process, channel or reference changes. When the
-    workspace is a git repository, write the `Hash` of every process file
-    (first 8 characters of `git hash-object <file>`) once per task, after
+    workspace is a git repository, write the `Hash` of every process file (first 8 characters of
+    `git hash-object <file>`) once per task, after
     validation passes.
 11. **Report and hand-off** (see Output). End the last message with the
     "Next steps" block from Hand-off to the user below.
@@ -210,18 +208,18 @@ entity, read `references/modeling-principles.md` (or call
 
 ## Architecture decision
 
-| Signal in the requirement                                                     | Model it as                                                                                |
-|-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------|
-| One flow, a fixed set of forms, roles separate users well enough              | One process                                                                                |
-| One activity done by different users, or in phases with different forms       | One transition per user and per subactivity (M1)                                           |
-| Work whose count is runtime data (users, items, slots), e.g. n users each on their own form | One process for the repeated work, one case per element, created by the coordinator (M2) |
-| Users with the same role must not see each other's data                       | Separate cases bound to their user (`actorRef`), not roles alone (R6)                      |
-| A role meaningful beyond one process (several processes, apps, the menu)      | Global role (`global="true"`), see Global roles                                            |
-| An entity that lives longer than one run (room, customer, contract)           | Data-centric process on the CRUD template (R3)                                             |
-| Groups of transitions that share no data field                                | A sign only: ask who requests changes; for different change drivers separate processes joined by caseRef (M3) |
-| One case must react when a user finishes a task in another case              | Channel: sender user transition → receiver system transition (M4)                          |
-| The same form needed in several processes                                     | Define it once as a system transition of its owner, embed it with taskRef (R2, U6)         |
-| A whole service (OCR, external system)                                        | Module (a Java/Spring service of the engine, outside this skill), not a process            |
+| Signal in the requirement                                                                   | Model it as                                                                                                   |
+|---------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|
+| One flow, a fixed set of forms, roles separate users well enough                            | One process                                                                                                   |
+| One activity done by different users, or in phases with different forms                     | One transition per user and per subactivity (M1)                                                              |
+| Work whose count is runtime data (users, items, slots), e.g. n users each on their own form | One process for the repeated work, one case per element, created by the coordinator (M2)                      |
+| Users with the same role must not see each other's data                                     | Separate cases bound to their user (`actorRef`), not roles alone (R6)                                         |
+| A role meaningful beyond one process (several processes, apps, the menu)                    | Global role (`global="true"`), see Global roles                                                               |
+| An entity that lives longer than one run (room, customer, contract)                         | Data-centric process on the CRUD template (R3)                                                                |
+| Groups of transitions that share no data field                                              | A sign only: ask who requests changes; for different change drivers separate processes joined by caseRef (M3) |
+| One case must react when a user finishes a task in another case                             | Channel: sender user transition → receiver system transition (M4)                                             |
+| The same form needed in several processes                                                   | Define it once as a system transition of its owner, embed it with taskRef (R2, U6)                            |
+| A whole service (OCR, external system)                                                      | Module (a Java/Spring service of the engine, outside this skill), not a process                               |
 
 Every cut costs a caseRef or a channel. Cut only when a row above applies.
 
@@ -320,9 +318,10 @@ Process map rules (a Mermaid diagram, rendered by GitHub):
 
 - One node per process of the application, plus every process of other
   applications it uses, inside a subgraph titled with that application's name.
-- Node id = application name, two underscores, process name
-  (`<app_name>__<process_name>`, no `/`), so that `app_a/order` and
-  `app_b/order` are two nodes. Label = full process id, `<br/>`, kind. Shape by kind: `[("...")]` data-centric, `["..."]` process-centric,
+- Node id = application name, two underscores, process name (`<app_name>__<process_name>`, no `/`), so that
+  `app_a/order` and
+  `app_b/order` are two nodes. Label = full process id, `<br/>`, kind. Shape by kind: `[("...")]` data-centric,
+  `["..."]` process-centric,
   `("...")` standalone.
 - One arrow per relation, from the acting process to its target: `-->` a
   channel, labelled `channel: <name>`; `-.->` a caseRef or taskRef, labelled
@@ -425,8 +424,8 @@ A role is declared in the process as `<role>`. With the attribute
   one process marks it, the others get separate local roles.
 
 **Prefer global roles when it makes sense.** Make a role global when it is a
-function of a person or an organization that makes sense outside one process
-(manager, hr, auditor, clerk), when several processes or applications use it,
+function of a person or an organization that makes sense outside one process (manager, hr, auditor, clerk), when several
+processes or applications use it,
 when the menu import uses it for allowed or banned roles, or when its user
 assignments should outlive new versions and redeploys of the process. Keep a
 role local when it only makes sense inside one process (e.g. `reviewer` of one
@@ -448,18 +447,18 @@ Rules:
 
 ## Quick reference
 
-| Need                  | Source                                                                         |
-|-----------------------|--------------------------------------------------------------------------------|
-| Versions              | `petriflow://versions` / `list_versions`                                       |
-| Overview of a version | `petriflow://versions/{version}/overview` / `get_overview`                     |
-| Schema                | `petriflow://versions/{version}/schema` / `get_schema`                         |
-| Elements              | `list_elements`, `get_element`                                                 |
-| Examples              | `list_examples`, `get_example`                                                 |
-| Modeling principles   | `references/modeling-principles.md` / `get_modeling_principles`                |
-| Components            | `list_components`, `get_component`                                             |
-| Action API            | `create-action` skill (`list_actions`, `get_action`)                           |
-| Action validation     | `validate_action` (see `create-action`)                                        |
-| Validate              | `verify-process` skill (`validate_process` with `appId`)                       |
+| Need                  | Source                                                          |
+|-----------------------|-----------------------------------------------------------------|
+| Versions              | `petriflow://versions` / `list_versions`                        |
+| Overview of a version | `petriflow://versions/{version}/overview` / `get_overview`      |
+| Schema                | `petriflow://versions/{version}/schema` / `get_schema`          |
+| Elements              | `list_elements`, `get_element`                                  |
+| Examples              | `list_examples`, `get_example`                                  |
+| Modeling principles   | `references/modeling-principles.md` / `get_modeling_principles` |
+| Components            | `list_components`, `get_component`                              |
+| Action API            | `create-action` skill (`list_actions`, `get_action`)            |
+| Action validation     | `validate_action` (see `create-action`)                         |
+| Validate              | `verify-process` skill (`validate_process` with `appId`)        |
 
 - **Channel:** in the finish event (post phase) of a *user* transition, an
   action navigates one caseRef field of that transition's access set and, for
@@ -549,8 +548,8 @@ another process name and confirm it with the user.
 ## Output
 
 Petriflow version used; process versions (new, unchanged, or old → new); the
-approved architecture (applications, full process ids); the indexed fields
-(`immediate="true"`) per process with the reason, and candidates left out; the
+approved architecture (applications, full process ids); the indexed fields (`immediate="true"`) per process with the
+reason, and candidates left out; the
 roles, global or local with the reason; files written, including application
 READMEs; per file the `validate_process` result (issues → fixes → clean);
 actions written; the principle review as one line (M1–M4 and R1–R6, each
@@ -585,10 +584,10 @@ Never write that a process is deployed or that it was run on an engine.
 ## Common mistakes
 
 - Writing XML before the user approved the architecture, or presenting the
-  architecture and writing the XML in the same turn because the user asked to
-  hurry.
+  architecture and writing the XML in the same turn, when the user did not ask
+  to skip that step.
 - Skipping `validate_process`, or downloading a schema or XSD elsewhere,
-  because the user said to skip it or the MCP is slow.
+  without telling the user and without their say-so.
 - Writing a design document or plan (brainstorming, writing plans) whose
   architecture was not run through steps 3 and 5 of this skill.
 - Deciding that a number named in the requirement is fixed ("five reviewers")

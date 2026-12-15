@@ -3,7 +3,7 @@ name: verify-process
 description: Validates Petriflow process XML with the Petriflow MCP server and fixes what it reports. Use when a process in processes/*.xml was created or modified and must be checked, or when the user asks to "validate", "check" or "verify" a process or its actions. Not for designing or writing a process (use create-process) or its actions (use create-action).
 compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
 metadata:
-  version: 0.3.0
+  version: 0.3.1
 ---
 
 # Verify Petriflow Process
@@ -59,20 +59,20 @@ conversation, with the same steps:
       example in the Petriflow builder). Re-read a file that differs and keep
       the user's changes.
 
-Several cooperating processes: validate the processes that others reference
-(via caseRef, taskRef or case creation) before the processes that reference
+Several cooperating processes: validate the processes that others reference (via caseRef, taskRef or case creation)
+before the processes that reference
 them, in the "Deploy order" of `processes/<app_name>/README.md`, also across
 applications.
 
 ## Quick reference
 
-| Need                             | Tool                                     | Approval                     |
-|----------------------------------|------------------------------------------|------------------------------|
-| List language versions           | `petriflow://versions` / `list_versions` | no                           |
-| Check XML                        | `validate_process`                       | no                           |
-| Check one action                 | `validate_action` (see `create-action`)  | no                           |
-| Detect edits made elsewhere      | `git hash-object <file>`                 | no                           |
-| Apply fix to file                | edit                                     | only for existing/user files |
+| Need                        | Tool                                     | Approval                     |
+|-----------------------------|------------------------------------------|------------------------------|
+| List language versions      | `petriflow://versions` / `list_versions` | no                           |
+| Check XML                   | `validate_process`                       | no                           |
+| Check one action            | `validate_action` (see `create-action`)  | no                           |
+| Detect edits made elsewhere | `git hash-object <file>`                 | no                           |
+| Apply fix to file           | edit                                     | only for existing/user files |
 
 ## Report
 

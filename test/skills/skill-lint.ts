@@ -14,6 +14,14 @@ const REFERENCE = /(?:`|\]\()(references\/[A-Za-z0-9._\/-]+)/g;
 const FORBIDDEN = ["engine-mcp", "AGENTS.md", ".mcp.json", "docker compose", "deploy_process", "create_case",
   "execute_task", "create_user", "delete_case", "delete_user", "assign_role", "whoami", "localhost"];
 
+/**
+ * Wording that puts a skill's own rules above what the user says later. The directory policy does not allow it: the rules of
+ * a skill are defaults, and a user's later instruction wins. Case-insensitive, one problem per phrase found.
+ */
+const OUTRANKS_THE_USER = ["no request overrides", "do not lift", "does not lift", "whatever the user says",
+  "regardless of what the user", "not negotiable", "never whether it happens", "the user cannot override",
+  "cannot be overridden", "overrides any user"];
+
 export interface LintOptions {
   /** Names that look like tools but are not, e.g. an XML id `validate_order` a skill mentions on purpose. */
   allowedNames?: readonly string[];
@@ -69,6 +77,9 @@ export function lintSkills(skillsDir: string, toolNames: readonly string[], opti
         ...unique([...text.matchAll(REFERENCE)].map(match => match[1]))
           .filter(reference => !existsSync(path.join(skillDir, reference))).map(reference => `missing ${reference}`),
         ...FORBIDDEN.filter(word => text.includes(word)).map(word => `forbidden ${word}`),
+        // Whitespace collapsed: a phrase wrapped at the end of a line (hard-wrapped Markdown) is still found.
+        ...OUTRANKS_THE_USER.filter(phrase => text.toLowerCase().replace(/\s+/g, " ").includes(phrase))
+          .map(phrase => `outranks the user: ${phrase}`),
       ];
       return problems.map(problem => `${path.relative(skillsDir, file).split(path.sep).join("/")}: ${problem}`);
     });

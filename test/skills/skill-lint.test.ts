@@ -94,6 +94,36 @@ test("a required section missing from SKILL.md is found, and only as an exact li
   expect(lintSkills(dir, tools, required)).toEqual([]);
 });
 
+test("wording that ranks the skill above what the user says later is found", () => {
+  // The directory policy forbids it: a user's later instruction always wins over a skill's rules.
+  skill("create-thing", [
+    "## Rules no request overrides",
+    "A request to hurry does not lift them. These rules hold whatever the user says later.",
+    "Keep this even when user instructions take precedence otherwise: they are not negotiable.",
+  ].join("\n"));
+  expect(lintSkills(dir, tools)).toEqual([
+    "create-thing/SKILL.md: outranks the user: no request overrides",
+    "create-thing/SKILL.md: outranks the user: does not lift",
+    "create-thing/SKILL.md: outranks the user: whatever the user says",
+    "create-thing/SKILL.md: outranks the user: not negotiable",
+  ]);
+});
+
+test("a phrase that ranks the skill above the user is found when the line wraps inside it", () => {
+  skill("create-thing", "A request to hurry changes how long\neach step is, and the user can\n  skip a step.");
+  expect(lintSkills(dir, tools)).toEqual([]);
+  skill("create-thing", "These rules are not\nnegotiable, and no request\noverrides them.");
+  expect(lintSkills(dir, tools)).toEqual([
+    "create-thing/SKILL.md: outranks the user: no request overrides",
+    "create-thing/SKILL.md: outranks the user: not negotiable",
+  ]);
+});
+
+test("a skill that lets the user change its defaults is clean", () => {
+  skill("create-thing", "## Defaults\n\nThese hold unless the user changes them. A later instruction of the user always wins.");
+  expect(lintSkills(dir, tools)).toEqual([]);
+});
+
 test("words that rely on a local engine or another project are found", () => {
   skill("create-thing", "Ask engine-mcp to deploy_process, then assign_role. See AGENTS.md.");
   expect(lintSkills(dir, tools)).toEqual([
