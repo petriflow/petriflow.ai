@@ -90,6 +90,8 @@ valkey:
 ingress:
   enabled: true
   className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "55m"   # above PACKAGE_MAX_BYTES (50 MiB)
   hosts:
     - host: mcp.example.org
       paths:

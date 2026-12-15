@@ -63,8 +63,9 @@ The same statement is published at [ai.petriflow.org](https://ai.petriflow.org/#
 
 ## Self-hosting
 
-The server is open source. To use your own deployment, connect your client to its `/mcp` endpoint directly: the server
-offers the same tools and serves the same skills over MCP. See the
+The server is open source. To use your own deployment, first uninstall (or disable) this plugin: while it is installed,
+its public server stays connected next to yours. Then connect your client to your server's `/mcp` endpoint directly: the
+server offers the same tools and serves the same skills over MCP. See the
 [documentation](https://github.com/petriflow/petriflow.ai/blob/main/docs/getting-started/connect-a-client.md).
 
 ## License and support

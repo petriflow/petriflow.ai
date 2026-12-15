@@ -59,6 +59,15 @@ test("sync mirrors the source, removing stale files and their empty folders", ()
   expect(existsSync(path.join(target, "verify-thing"))).toBe(false);
 });
 
+test("sync replaces a stale target folder with the file the source now has, and a stale file with a folder", () => {
+  file(source, "create-thing/references", "now a file");
+  file(source, "create-thing/notes/guide.md", "now a folder");
+  file(target, "create-thing/references/guide.md", "stale folder");
+  file(target, "create-thing/notes", "stale file");
+  syncTree(source, target);
+  expect(diffTree(source, target)).toEqual([]);
+});
+
 test("a symlink in the source is refused, by the check and by the sync", () => {
   file(source, "create-thing/SKILL.md", "skill");
   symlinkSync(path.join(source, "create-thing/SKILL.md"), path.join(source, "create-thing/link.md"));

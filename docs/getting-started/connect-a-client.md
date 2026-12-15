@@ -46,8 +46,12 @@ Cowork.
   `petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **petriflow**
   connector under **Connectors**; it needs no sign-in.
 
-The plugin always uses the public server. To use your own deployment with Claude, configure the server directly (Claude
-Code: `claude mcp add --transport http petriflow https://your-host/mcp`); the skills then come from the server itself.
+The plugin always uses the public server. To use your own deployment with Claude, first uninstall (or disable) the
+plugin: while it is installed, its public server stays connected next to yours. Then configure your server directly
+(Claude Code: `claude mcp add --transport http petriflow https://your-host/mcp`); the skills then come from the server
+itself. Claude Code shows skills from an MCP server from v2.1.332 (public beta; on v2.1.331 some servers do not list
+them). Older versions connect and get the tools but no skills; the same knowledge is then available through
+[tools](using/skills.md#clients-without-skills-support).
 The plugin follows the released version of this project.
 
 ### VS Code

@@ -55,11 +55,12 @@ function removeEmptyDirs(dir) {
 /** Makes `targetDir` an exact copy of `sourceDir`; returns the paths it changed. */
 export function syncTree(sourceDir, targetDir) {
   const changed = diffTree(sourceDir, targetDir);
+  // Sorted, so a path comes before anything below it: a stale folder (or file) is gone before its replacement is written.
   for (const file of changed) {
     const from = path.join(sourceDir, file);
     const to = path.join(targetDir, file);
-    rmSync(to, {force: true});
-    if (existsSync(from)) {
+    if (existsSync(to)) rmSync(to, {recursive: true, force: true});
+    if (existsSync(from) && lstatSync(from).isFile()) {
       mkdirSync(path.dirname(to), {recursive: true});
       writeFileSync(to, readFileSync(from));
     }
