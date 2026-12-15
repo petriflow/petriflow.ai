@@ -86,6 +86,14 @@ test("a nested reference is checked to its file name, not cut at the folder", ()
   ]);
 });
 
+test("a required section missing from SKILL.md is found, and only as an exact line", () => {
+  const required = {requiredSections: ["## Without a workspace"]};
+  skill("create-thing", "Body.\n\n### Without a workspace, maybe\n\nText.");
+  expect(lintSkills(dir, tools, required)).toEqual(["create-thing/SKILL.md: missing section ## Without a workspace"]);
+  skill("create-thing", "Body.\n\n## Without a workspace\n\nText.");
+  expect(lintSkills(dir, tools, required)).toEqual([]);
+});
+
 test("words that rely on a local engine or another project are found", () => {
   skill("create-thing", "Ask engine-mcp to deploy_process, then assign_role. See AGENTS.md.");
   expect(lintSkills(dir, tools)).toEqual([

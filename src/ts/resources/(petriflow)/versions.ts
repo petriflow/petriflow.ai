@@ -1,4 +1,5 @@
 import petriflowVersionService from "../../services/petriflow/petriflow-version.service";
+import {textResource, type TextResourceResult} from "../../services/mcp/resource-content";
 import {getLogger} from "../../services/core/logger.service";
 
 export const metadata = {
@@ -8,6 +9,6 @@ export const metadata = {
   mimeType: "application/json",
 };
 
-export default function listVersions(): string {
-  return JSON.stringify({versions: petriflowVersionService.listVersions()}, null, 2);
+export default function listVersions(): TextResourceResult {
+  return textResource("petriflow://versions", metadata, JSON.stringify({versions: petriflowVersionService.listVersions()}, null, 2));
 }

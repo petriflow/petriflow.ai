@@ -124,6 +124,7 @@ fabric.properties
 .superpowers
 TODOs.md
 graphify-out
+plugins/**/evals/
 
 # IntelliJ project files
 .idea

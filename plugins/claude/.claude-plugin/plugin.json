@@ -1,0 +1,17 @@
+{
+  "name": "petriflow",
+  "displayName": "Petriflow",
+  "version": "2.0.0",
+  "description": "Design, write and validate Petriflow processes and actions for the Netgrif Application Engine, with the tools of the public Petriflow MCP server.",
+  "author": {
+    "name": "Netgrif",
+    "url": "https://netgrif.com"
+  },
+  "homepage": "https://ai.petriflow.org/#claude-plugin",
+  "repository": "https://github.com/petriflow/petriflow.ai",
+  "license": "Apache-2.0",
+  "keywords": ["petriflow", "netgrif", "workflow", "bpm", "petri-net", "process-modeling"],
+  "supportUrl": "https://github.com/petriflow/petriflow.ai/issues",
+  "privacyPolicyUrl": "https://ai.petriflow.org/#privacy",
+  "documentationUrl": "https://github.com/petriflow/petriflow.ai/tree/main/plugins/claude#readme"
+}

@@ -17,6 +17,7 @@ failure mode has a defined status. Keep that when changing code.
 - `pnpm typecheck` — `tsc --noEmit -p tsconfig.test.json` (type-check source, tests, and Vitest config)
 - `pnpm test` — run Vitest once (`vitest run`)
 - `pnpm start` — run the already-built server (`node --enable-source-maps dist/ts/index.js`)
+- `pnpm sync:skills` — copy `src/skills` into the Claude plugin (`--check` only reports drift)
 
 Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5` postinstall build and sets
 `strictDepBuilds: false` because Vite (a Vitest dependency) carries an optional install script of its own.
@@ -394,6 +395,10 @@ function.
 
 - Tools with an `outputSchema` must return `{ structuredContent: { ... } }` (see `list_actions.tool.ts`,
   `list_examples.tool.ts`). Tools returning plain text return the string directly (see `get_schema.tool.ts`).
+- `metadata` comes from `readOnlyTool(name, title, description)` (`services/core/tool-metadata.ts`): it sets
+  `annotations` (plural, the only key xmcp reads; another key is dropped silently and the tool is published without
+  hints). Its return type is declared so a misspelled key fails `tsc`; `petriflow-singleton.integration.test.ts` checks
+  the hints in the real `tools/list`.
 - Inputs that reach expensive work get a zod `.max()` (see the validators). Validator tools catch
   `isValidationUnavailableError` and return `unavailableToolResult()`.
 
@@ -445,6 +450,12 @@ function.
   segments create templates. Petriflow resources are grouped under `(petriflow)/versions/`. Every dynamic resource handler
   must export a default handler and, for a `{version}` parameter, `complete` from the shared version-completion service.
 - Resources and tools call the same Petriflow data service. Structured payloads are JSON text resources.
+- A resource handler returns `textResource(uri, metadata, text)` (`services/mcp/resource-content.ts`), never a plain string:
+  xmcp turns a string into `{uri, text}` and drops the metadata `mimeType`. `uri` is rebuilt from the handler's
+  parameters (xmcp passes them undecoded, so it equals the requested URI). `petriflow-singleton.integration.test.ts`
+  reads every resource and checks `uri` and `mimeType`.
+- `template.instructions` in `xmcp.config.ts` is sent to every client at `initialize`: keep it short, vendor-neutral and
+  naming only tools in `knownToolNames` (the same integration test checks the names).
 - `(petriflow)/modeling-principles.ts` is the one static resource besides `versions` (`petriflow://modeling-principles`,
   version-independent); it and the tool `get_modeling_principles` read the text through `modeling-principles.service.ts`.
 
@@ -469,6 +480,36 @@ function.
   links) and NAE/other-project words; `skills.test.ts` runs it on `src/skills`, `skill-lint.test.ts` proves each check on
   hostile fixtures. A backticked XML id that looks like a tool (`validate_order`) goes into `allowedNames`. `test/integration/petriflow-singleton.integration.test.ts` checks the tool,
   the resource and `skills/list` through the built adapter.
+
+- Every `SKILL.md` has a `## Without a workspace` section (enforced by the lint's `requiredSections`): the skills must work
+  in a client without files (claude.ai chat). Keep that text vendor-neutral (no product names): the same skills go to
+  other vendors' plugins.
+
+## Claude plugin (`plugins/claude/`, `.claude-plugin/marketplace.json`)
+
+- The repository is a marketplace (`petriflow`) with one plugin (`petriflow`, relative source `./plugins/claude`) for
+  Claude Code and claude.ai/Cowork, prepared for Anthropic's plugin directory (submitted as plugin path `plugins/claude`,
+  tracking `main`). `main` is production, so everything follows `main`; there is no release branch.
+- `.mcp.json`: only `petriflow` → `https://ai.petriflow.org/mcp`, `type: "http"`, no headers, no `${user_config}` (chat
+  ignores such URLs). Self-hosters connect their server directly; the plugin is for the public server only.
+- `plugins/claude/skills/` is **generated** from `src/skills` by `pnpm sync:skills` (`scripts/sync-skills.mjs`, `TARGETS`
+  lists one directory per vendor plugin; add future vendors there). Never edit the copy; after any change in `src/skills`
+  run the sync. `test/scripts/claude-plugin.test.ts` fails on drift.
+- `plugin.json` `version` = `package.json` version (bumped with the chart in the release commit, tested). No component
+  paths in `plugin.json` (default locations only), no `version` in the marketplace entry.
+- Directory constraints (tested): regular files only (no symlinks, no submodules), no top-level `bin/` (claude.ai refuses
+  the plugin), ≤ 512 files, non-image files < 256 KiB, README ≥ 40 words outside code blocks.
+- `homepage` = `https://ai.petriflow.org/#claude-plugin` and `privacyPolicyUrl` = `https://ai.petriflow.org/#privacy`:
+  sections of the landing page `src/public/index.html` (the test checks the ids exist). That page is served by every
+  deployment, so the plugin and privacy sections say they are about the public server. The data facts (operator
+  NETGRIF, s.r.o., Lithuania/Time4VPS, 30-day logs with client IP, nothing stored but expiring packaging batches, no
+  third parties) are given by the operator and appear in both the README "Data and privacy" and the landing page
+  `#privacy` (tested): change them only with the operator, in both places, and keep them true when logging or storage
+  changes.
+- Icon: `.claude-plugin/icon.png`. The directory takes the icon only the first time the plugin is saved in the developer
+  portal; a later change does not update the listing.
+- With the `claude` CLI installed the test also runs `claude plugin validate` (`--strict` on plugin and marketplace,
+  `--profile directory` on the plugin); CI has no CLI and skips those.
 
 ## Validation rules
 

@@ -29,6 +29,31 @@ end in `/mcp`, not `/`) or at the internal port.
 
 Configuration formats differ between clients. These are the current shapes for the common ones.
 
+### Claude (plugin)
+
+For Claude there is a plugin that connects the public server `https://ai.petriflow.org/mcp` and installs the three
+[skills](using/skills.md) in one step. It works in Claude Code, in claude.ai chat, in the Claude desktop app and in
+Cowork.
+
+- **Claude Code:**
+
+  ```
+  /plugin marketplace add petriflow/petriflow.ai
+  /plugin install petriflow@petriflow
+  ```
+
+- **claude.ai and the desktop app:** open **Customize › Plugins**, choose **Add marketplace**, enter
+  `petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **petriflow**
+  connector under **Connectors**; it needs no sign-in.
+
+The plugin always uses the public server. To use your own deployment with Claude, first uninstall (or disable) the
+plugin: while it is installed, its public server stays connected next to yours. Then configure your server directly
+(Claude Code: `claude mcp add --transport http petriflow https://your-host/mcp`); the skills then come from the server
+itself. Claude Code shows skills from an MCP server from v2.1.332 (public beta; on v2.1.331 some servers do not list
+them). Older versions connect and get the tools but no skills; the same knowledge is then available through
+[tools](using/skills.md#clients-without-skills-support).
+The plugin follows the released version of this project.
+
 ### VS Code
 
 `.vscode/mcp.json` in a workspace, or the user-level equivalent:
@@ -88,7 +113,8 @@ MCP skills, the skills themselves. A sensible first conversation:
 4. `validate_process`: check a process you just wrote.
 
 The server sends tool descriptions and resource titles to the client, so the model can pick tools without extra
-prompting. Full details are in [Tools](using/tools.md), [Resources](using/resources.md) and [Skills](using/skills.md).
+prompting. At connect time it also sends short instructions: look the language up instead of writing XML from memory,
+validate every process and action, and follow the skills when the client has them. Every tool is marked read-only. Full details are in [Tools](using/tools.md), [Resources](using/resources.md) and [Skills](using/skills.md).
 
 ## Remote and containerised servers
 

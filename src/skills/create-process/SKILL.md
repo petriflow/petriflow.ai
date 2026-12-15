@@ -1,9 +1,9 @@
 ---
 name: create-process
 description: Designs and writes Petriflow process XML for the Netgrif Application Engine (NAE), as one process or a set of cooperating processes, from a business requirement. Use when the user asks to create, model, design or change a workflow, business process, approval flow, Petri net or Petriflow process (processes/*.xml), to create a new application in processes/, or to split an application into several processes. Not for writing a single action's Groovy code (use create-action), for the application menu (a menu import process, outside this skill) or for only validating a process (use verify-process).
-compatibility: Served by the Petriflow MCP server and requires its tools.
+compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
 # Create Petriflow Process
@@ -61,11 +61,36 @@ shortcut and report it afterwards.
   user instruction to edit an already implemented process: minor for added or
   changed behavior, major for removed fields or transitions; ask when unclear.
 
+## Without a workspace
+
+Some clients cannot read or write files (a chat without a project folder).
+The method and every rule above stay the same; only where the results live
+changes:
+
+- **Files become blocks in the answer.** Give each process as one complete XML
+  code block headed with the path it belongs to
+  (`processes/<app_name>/<process_name>.xml`), and the application README
+  (step 10) as one Markdown block headed `processes/<app_name>/README.md`, so
+  the user can save them as they are. After a change, give the whole file
+  again, never a fragment to merge by hand.
+- **Existing applications come from the user.** Step 3 cannot list
+  `processes/*/`: ask the user to paste the `README.md` of each application the
+  requirement touches and every process to change, or to confirm there are
+  none. Check id uniqueness against what they pasted, and say that you could
+  not check the rest.
+- **No hashes.** Skip the git hash check and write `-` in the `Hash` column.
+- **Validate the text.** `validate_process` takes the XML text: validate the
+  exact block you give the user, before you give it (step 8).
+- **No subagents.** When the client cannot start a subagent, write the actions
+  inline and skip the subagent question of step 7.
+- **Hand-off.** "Files" in the Next steps lists the blocks and the paths to
+  save them under.
+
 ## Steps
 
-1. **Precondition.** The Petriflow MCP server (the server that provides this
-   skill) must answer. If it does not, see Troubleshooting; never write XML
-   from memory.
+1. **Precondition.** The Petriflow MCP server must answer (its tools, such as
+   `list_versions`, are available). If it does not, see Troubleshooting; never
+   write XML from memory.
 2. **Petriflow version and language.**
     - Read `petriflow://versions` (or tool `list_versions`) and take the latest
       semver, unless the user or project pins one.
@@ -498,7 +523,7 @@ Solution: use the tools instead: `list_versions`, `get_overview`, `get_schema`,
 
 **A resource URI is unknown.**
 Cause: guessing it.
-Solution: use the URIs of this server: `petriflow://versions`,
+Solution: use the URIs of the Petriflow MCP server: `petriflow://versions`,
 `petriflow://versions/{version}/overview`, `…/schema`, `…/elements/{element}`,
 `…/examples/{app}/{example}`, `…/components/{component}`, `…/actions/{action}`,
 and `petriflow://modeling-principles`; or list the resource templates. Never
@@ -547,9 +572,9 @@ language and in plain words:
    uses is missing. For an application package: `generate_app_manifest`
    returns the application's `manifest.xml` as XML text (it writes no file and
    builds no ZIP); save that text as `manifest.xml` next to the process files.
-   The ZIP itself is built by this server's packaging endpoint
-   (`POST /applications/package`) from the process files, with or without that
-   manifest.
+   The ZIP itself is built by the packaging endpoint of the Petriflow MCP
+   server (`POST /applications/package` on the same host as its `/mcp`
+   endpoint) from the process files, with or without that manifest.
 3. **What to check:** the first task to open and what to fill in, and the role
    checks (R6) to run with one user per role. Describe only steps you checked
    in the process.

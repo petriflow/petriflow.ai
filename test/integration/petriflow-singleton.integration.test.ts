@@ -5,6 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {afterAll, expect, test} from "vitest";
+import {knownToolNames} from "../../src/ts/services/core/feature-flags.service";
 
 interface JsonRpcResponse {
   result?: {
@@ -15,6 +16,7 @@ interface JsonRpcResponse {
     isError?: boolean;
     contents?: Array<{uri: string; text?: string}>;
     skills?: Array<{uri: string; frontmatter: {name: string}}>;
+    tools?: Array<{name: string; title?: string; annotations?: Record<string, unknown>}>;
   };
   error?: {message: string};
 }
@@ -182,6 +184,75 @@ test.skipIf(!serverPath)(
         .toEqual(["create-action", "create-process", "verify-process"]);
     });
   },
+);
+
+test.skipIf(!serverPath)(
+  "publishes every tool as read-only with its own title through the built XMCP adapter",
+  async () => {
+    // Clients (and the connector directory) decide from these hints whether a tool may change anything. A metadata key
+    // xmcp does not read (`annotation` instead of `annotations`) once left every tool without hints and titled by its name.
+    await withServer(async (baseUrl) => {
+      const response = await callRpc(baseUrl, "tools/list", {});
+      const tools = response.result?.tools ?? [];
+      expect(tools.map((tool) => tool.name).sort()).toEqual([...knownToolNames].sort());
+      for (const tool of tools) {
+        expect(tool.annotations, tool.name).toMatchObject({readOnlyHint: true, destructiveHint: false, idempotentHint: true});
+        expect(typeof tool.annotations?.openWorldHint, tool.name).toBe("boolean");
+        expect(tool.annotations?.title, tool.name).not.toBe(tool.name);
+        expect(tool.title, tool.name).toBe(tool.annotations?.title);
+      }
+    });
+  },
+);
+
+test.skipIf(!serverPath)(
+  "gives clients short instructions that name only tools this server has",
+  async () => {
+    await withServer(async (baseUrl) => {
+      const response = await parseRpcResponse(await postRpc(`${baseUrl}/mcp`, {
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: {protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {name: "integration-test", version: "1.0.0"}},
+      }));
+      const instructions = (response.result as {instructions?: string} | undefined)?.instructions ?? "";
+      expect(instructions).toContain("validate_process");
+      expect(instructions.length).toBeLessThan(1200);
+      const named = instructions.match(/\b(?:get|list|validate|generate)_[a-z_]+\b/g) ?? [];
+      expect(named.filter((name) => !(knownToolNames as readonly string[]).includes(name))).toEqual([]);
+    });
+  },
+);
+
+test.skipIf(!serverPath)(
+  "reads every resource with the uri it was asked for and the mimeType it is listed with",
+  async () => {
+    // xmcp drops the metadata mimeType when a handler returns a plain string, so the handlers return full contents.
+    const filled: Record<string, string> = {
+      version: "latest", action: "make", component: "button-style", element: "data", app: "covid_testing", example: "person",
+    };
+    await withServer(async (baseUrl) => {
+      const listed = (await callRpc(baseUrl, "resources/list", {})).result as {resources: Array<{uri: string; mimeType?: string}>};
+      const templates = (await callRpc(baseUrl, "resources/templates/list", {})).result as
+        {resourceTemplates: Array<{uriTemplate: string; mimeType?: string}>};
+      const cases = [
+        ...listed.resources.filter((resource) => !resource.uri.startsWith("skill://")),
+        ...templates.resourceTemplates.map((template) => ({
+          uri: template.uriTemplate.replace(/\{(\w+)\}/g, (_, name: string) => filled[name]),
+          mimeType: template.mimeType,
+        })),
+      ];
+      expect(cases.length).toBe(12);
+      for (const {uri, mimeType} of cases) {
+        expect(mimeType, uri).toMatch(/^(application\/(json|xml)|text\/markdown)$/);
+        const read = await callRpc(baseUrl, "resources/read", {uri});
+        expect(read.error, uri).toBeUndefined();
+        const contents = read.result?.contents as Array<{uri: string; mimeType?: string; text?: string}>;
+        expect(contents, uri).toHaveLength(1);
+        expect(contents[0], uri).toMatchObject({uri, mimeType});
+        expect(contents[0].text?.length, uri).toBeGreaterThan(0);
+      }
+    });
+  },
+  60_000,
 );
 
 test.skipIf(!serverPath || !hasGroovy)(

@@ -4,8 +4,18 @@ Besides tools and resources, the server offers **skills**: step-by-step playbook
 write and check Petriflow processes with this server's tools. A skill is a `SKILL.md` file, optionally with reference
 files, served through the MCP Skills extension (`io.modelcontextprotocol/skills`).
 
-The skills need nothing but this server and a workspace for the process files. They do not deploy processes or run them
-on a Netgrif Application Engine; they end with instructions for the user to do that.
+The skills need nothing but this server and, ideally, a workspace for the process files. They do not deploy processes or
+run them on a Netgrif Application Engine; they end with instructions for the user to do that.
+
+The same skills are also delivered by the [Claude plugin](getting-started/connect-a-client.md#claude-plugin), together
+with a connection to the public server.
+
+## Without a workspace
+
+In a client that cannot read or write files, such as a plain chat, every skill keeps its method and works on XML in the
+conversation: processes and application READMEs are given as complete blocks headed with the path to save them under,
+existing processes are pasted by the user, and the XML is validated exactly as it is handed over. The git-based check for
+files edited elsewhere is skipped.
 
 ## The skills
 

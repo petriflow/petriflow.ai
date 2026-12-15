@@ -1,9 +1,9 @@
 ---
 name: verify-process
 description: Validates Petriflow process XML with the Petriflow MCP server and fixes what it reports. Use when a process in processes/*.xml was created or modified and must be checked, or when the user asks to "validate", "check" or "verify" a process or its actions. Not for designing or writing a process (use create-process) or its actions (use create-action).
-compatibility: Served by the Petriflow MCP server and requires its tools.
+compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
 # Verify Petriflow Process
@@ -14,6 +14,22 @@ Validate every process statically with the Petriflow MCP server. Never replace
 validation with reading the XML by eye. Validation is the definition of done
 for a process file; this skill does not deploy a process or run it on an
 engine.
+
+## Without a workspace
+
+Some clients cannot read or write files (a chat without a project folder).
+Then validate the XML the user pasted or that you produced in the
+conversation, with the same steps:
+
+- Take `appId` from the process id (the `<app_name>` before the `/`); ask the
+  user when the id has no such prefix.
+- Propose fixes as below. Once approved (or at once for XML you wrote in this
+  task), give the whole corrected process as one XML code block, validated
+  before you give it, never a fragment to merge by hand.
+- Skip the git hash check. When the XML in the conversation may be older than
+  the user's copy, ask them to paste the current one.
+- Several cooperating processes: ask for all of them, then validate them in
+  the order described below.
 
 ## Validate
 

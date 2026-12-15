@@ -49,6 +49,7 @@ Shutdown (SIGTERM)
 | `src/ts/telemetry/` | OpenTelemetry preload, metrics, spans, Prometheus route |
 | `src/petriflow/snapshot/` | Checked-in Petriflow release used by `LOCAL` mode |
 | `src/skills/` | Agent skills (`create-process`, `create-action`, `verify-process`), compiled into the adapter by xmcp and served as `skill://` resources; `get_modeling_principles` reads `create-process/references/modeling-principles.md` at runtime |
+| `plugins/claude/`, `.claude-plugin/` | Claude plugin (public MCP server + a generated copy of `src/skills`) and the marketplace that lists it; see `AGENTS.md`, "Claude plugin" |
 | `src/groovy/` | Groovy daemon and the generated DSL stub |
 | `src/public/` | Landing page and assets served at `/` |
 | `scripts/` | Conformance, load, capacity and CI helper scripts |
