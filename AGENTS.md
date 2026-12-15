@@ -395,6 +395,10 @@ function.
 
 - Tools with an `outputSchema` must return `{ structuredContent: { ... } }` (see `list_actions.tool.ts`,
   `list_examples.tool.ts`). Tools returning plain text return the string directly (see `get_schema.tool.ts`).
+- `metadata` comes from `readOnlyTool(name, title, description)` (`services/core/tool-metadata.ts`): it sets
+  `annotations` (plural, the only key xmcp reads; another key is dropped silently and the tool is published without
+  hints). Its return type is declared so a misspelled key fails `tsc`; `petriflow-singleton.integration.test.ts` checks
+  the hints in the real `tools/list`.
 - Inputs that reach expensive work get a zod `.max()` (see the validators). Validator tools catch
   `isValidationUnavailableError` and return `unavailableToolResult()`.
 

@@ -5,6 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import {spawnSync} from "node:child_process";
 import {afterAll, expect, test} from "vitest";
+import {knownToolNames} from "../../src/ts/services/core/feature-flags.service";
 
 interface JsonRpcResponse {
   result?: {
@@ -15,6 +16,7 @@ interface JsonRpcResponse {
     isError?: boolean;
     contents?: Array<{uri: string; text?: string}>;
     skills?: Array<{uri: string; frontmatter: {name: string}}>;
+    tools?: Array<{name: string; title?: string; annotations?: Record<string, unknown>}>;
   };
   error?: {message: string};
 }
@@ -180,6 +182,25 @@ test.skipIf(!serverPath)(
       const skills = await callRpc(baseUrl, "skills/list", {});
       expect(skills.result?.skills?.map((skill) => skill.frontmatter.name).sort())
         .toEqual(["create-action", "create-process", "verify-process"]);
+    });
+  },
+);
+
+test.skipIf(!serverPath)(
+  "publishes every tool as read-only with its own title through the built XMCP adapter",
+  async () => {
+    // Clients (and the connector directory) decide from these hints whether a tool may change anything. A metadata key
+    // xmcp does not read (`annotation` instead of `annotations`) once left every tool without hints and titled by its name.
+    await withServer(async (baseUrl) => {
+      const response = await callRpc(baseUrl, "tools/list", {});
+      const tools = response.result?.tools ?? [];
+      expect(tools.map((tool) => tool.name).sort()).toEqual([...knownToolNames].sort());
+      for (const tool of tools) {
+        expect(tool.annotations, tool.name).toMatchObject({readOnlyHint: true, destructiveHint: false, idempotentHint: true});
+        expect(typeof tool.annotations?.openWorldHint, tool.name).toBe("boolean");
+        expect(tool.annotations?.title, tool.name).not.toBe(tool.name);
+        expect(tool.title, tool.name).toBe(tool.annotations?.title);
+      }
     });
   },
 );

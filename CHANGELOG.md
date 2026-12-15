@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`/plugin marketplace add petriflow/petriflow.ai`). The plugin is prepared for Anthropic's plugin directory.
 - `pnpm sync:skills` copies `src/skills` into the plugin; a test fails when the copy differs.
 
+### Fixed
+
+- Tool annotations were never published: `tools/list` carried only a title equal to the tool name, without
+  `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, because the tool metadata used the key
+  `annotation` that xmcp does not read. Every tool is now announced as read-only with its own title, so clients no longer
+  treat the tools as ones that change data.
+
 ### Changed
 
 - Skills 0.3.0: each skill has a "Without a workspace" section and works in a client without files (a chat): processes
