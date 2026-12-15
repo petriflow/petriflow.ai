@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-15
+
+Patch release for the Claude plugin. The server, its tools and the deployment contract are unchanged; see the
+[upgrade notes](docs/operations/releases.md).
+
+### Changed
+
+- Claude plugin: the MCP server entry is now named `petriflow-mcp` (it was `petriflow`). The name matches the
+  "Petriflow MCP" connector in the Anthropic directory and no longer equals the plugin's own name `petriflow`. The URL is
+  the same, so a user who has both the connector and the plugin still sees one set of tools. In Claude Code the tools are
+  now prefixed `mcp__plugin_petriflow_petriflow-mcp__`.
+- Claude plugin keywords gain `pco` and `process-centric objects`.
+- The plugin README, the connection guide and the landing page call the connector "Petriflow MCP".
+
 ## [2.1.0] - 2026-12-15
 
 This release brings Petriflow to Claude as a plugin and fixes what the server announces to MCP clients. Nothing changes

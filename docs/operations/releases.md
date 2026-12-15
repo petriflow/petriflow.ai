@@ -42,6 +42,13 @@ Deployments pin an image tag. When upgrading:
   the image no longer contains a JDK, its code is root-owned, and a custom image must keep `JAVA_HOME` pointing at the
   JRE; set `TRUST_PROXY` for your ingress (see the 2.0.0 section of the changelog for the full list).
 
+### Upgrading from 2.1.0 to 2.1.1
+
+No action is needed for a server deployment: nothing changed in the server, its configuration or its tools. The Claude
+plugin names its MCP server `petriflow-mcp` now (it was `petriflow`), so Claude Code tool names changed from
+`mcp__plugin_petriflow_petriflow__…` to `mcp__plugin_petriflow_petriflow-mcp__…`. Update permission rules you wrote for the
+old names.
+
 ### Upgrading from 2.0 to 2.1
 
 No action is needed: the deployment contract, configuration, tool names and arguments are unchanged. What clients notice:
