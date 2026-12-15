@@ -59,7 +59,8 @@ export function syncTree(sourceDir, targetDir) {
   for (const file of changed) {
     const from = path.join(sourceDir, file);
     const to = path.join(targetDir, file);
-    if (existsSync(to)) rmSync(to, {recursive: true, force: true});
+    // Unconditional: existsSync follows links, so a dangling symlink would stay (and a write would go through it).
+    rmSync(to, {recursive: true, force: true});
     if (existsSync(from) && lstatSync(from).isFile()) {
       mkdirSync(path.dirname(to), {recursive: true});
       writeFileSync(to, readFileSync(from));

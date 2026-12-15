@@ -68,6 +68,17 @@ test("sync replaces a stale target folder with the file the source now has, and 
   expect(diffTree(source, target)).toEqual([]);
 });
 
+test("sync removes dangling symlinks from the target and never writes through one", () => {
+  file(source, "create-thing/SKILL.md", "skill");
+  mkdirSync(path.join(target, "create-thing"), {recursive: true});
+  const outside = path.join(root, "outside.md");
+  symlinkSync(outside, path.join(target, "create-thing/SKILL.md"));
+  symlinkSync(path.join(root, "gone.md"), path.join(target, "create-thing/stale.md"));
+  syncTree(source, target);
+  expect(diffTree(source, target)).toEqual([]);
+  expect(existsSync(outside)).toBe(false);
+});
+
 test("a symlink in the source is refused, by the check and by the sync", () => {
   file(source, "create-thing/SKILL.md", "skill");
   symlinkSync(path.join(source, "create-thing/SKILL.md"), path.join(source, "create-thing/link.md"));
