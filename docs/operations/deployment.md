@@ -15,7 +15,7 @@ docker run -d --name petriflow-mcp \
   -p 127.0.0.1:3000:3000 \
   -p 127.0.0.1:9090:9090 \
   -v petriflow-storage:/app/storage \
-  netgrif/petriflow-mcp:2.0.0
+  netgrif/petriflow-mcp:2.1.0
 ```
 
 | Setting | Value | Note |
@@ -44,7 +44,7 @@ docker run -d --name petriflow-mcp \
   --tmpfs /app/batches:rw,uid=1000,gid=1000 \
   -p 127.0.0.1:3000:3000 -p 127.0.0.1:9090:9090 \
   -e DEPLOY_ENV=production \
-  netgrif/petriflow-mcp:2.0.0
+  netgrif/petriflow-mcp:2.1.0
 ```
 
 In `LOCAL` mode `/app/storage` is rebuilt at every start, so a tmpfs is enough. Podman does not accept `uid=`/`gid=` on
@@ -61,7 +61,7 @@ come from your values. Helm 3.8 or newer is needed for OCI charts.
 
 ```bash
 helm install petriflow-mcp oci://registry-1.docker.io/netgrif/petriflow-mcp-chart \
-  --version 2.0.0 --namespace petriflow --create-namespace -f values.yaml
+  --version 2.1.0 --namespace petriflow --create-namespace -f values.yaml
 ```
 
 The chart version equals the server version, and `image.tag` follows it, so upgrading the chart upgrades the server. Use
@@ -211,7 +211,7 @@ Docker Compose equivalent:
 ```yaml
 services:
   petriflow-mcp:
-    image: netgrif/petriflow-mcp:2.0.0
+    image: netgrif/petriflow-mcp:2.1.0
     ports:
       - "127.0.0.1:3000:3000"   # public: put the reverse proxy in front of it
       - "127.0.0.1:9090:9090"   # internal: probes and metrics, never public

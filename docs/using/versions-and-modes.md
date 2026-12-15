@@ -83,6 +83,6 @@ You can run both modes in different deployments of the same image; the mode is s
 
 ## Pinning a version
 
-Pin the server image and the language version together. `netgrif/petriflow-mcp:2.0.0` carries one specific snapshot, so
+Pin the server image and the language version together. `netgrif/petriflow-mcp:2.1.0` carries one specific snapshot, so
 tool behaviour does not change under a running deployment. Upgrade deliberately: pull a new image tag, read its
 [upgrade notes](operations/releases.md), and restart.

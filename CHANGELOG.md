@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-15
+
+This release brings Petriflow to Claude as a plugin and fixes what the server announces to MCP clients. Nothing changes
+in the deployment contract, configuration or tool arguments; see the [upgrade notes](docs/operations/releases.md).
+
 ### Added
 
 - Claude plugin `petriflow` in `plugins/claude`: connects the public server `https://ai.petriflow.org/mcp` and installs
@@ -15,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pnpm sync:skills` copies `src/skills` into the plugin; a test fails when the copy differs.
 - Server instructions sent at connect time: look the language up instead of writing XML from memory, validate every
   process and action, follow the skills when the client has them.
+- Landing page sections for the Claude plugin (`/#claude-plugin`) and for data and privacy of the public server
+  (`/#privacy`).
 
 ### Fixed
 

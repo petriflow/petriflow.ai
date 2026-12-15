@@ -42,6 +42,19 @@ Deployments pin an image tag. When upgrading:
   the image no longer contains a JDK, its code is root-owned, and a custom image must keep `JAVA_HOME` pointing at the
   JRE; set `TRUST_PROXY` for your ingress (see the 2.0.0 section of the changelog for the full list).
 
+### Upgrading from 2.0 to 2.1
+
+No action is needed: the deployment contract, configuration, tool names and arguments are unchanged. What clients notice:
+
+- **Tool annotations:** every tool is now announced as read-only (`readOnlyHint`) with its own title. Clients that asked
+  for confirmation before each call because the hints were missing stop doing so.
+- **Resources:** `resources/read` returns the MIME type of each resource (`application/xml`, `application/json`,
+  `text/markdown`).
+- **Instructions:** the server sends short usage instructions when a client connects.
+- **Skills 0.3.0:** the skills also work in clients without files, such as a chat.
+- **Claude plugin:** Claude users can install Petriflow as a plugin; see
+  [Connect a client](getting-started/connect-a-client.md#claude-plugin). It connects the public server.
+
 ### Upgrading from 1.x to 2.0
 
 2.0.0 is the hardening release. Tool names, arguments and output shapes did not change, but the deployment contract did:
