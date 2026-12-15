@@ -1,9 +1,8 @@
 # Petriflow
 
 Design, write and validate [Petriflow](https://github.com/petriflow/petriflow) processes for the Netgrif Application
-Engine with Claude. The plugin connects Claude to the public Petriflow MCP server and adds three skills that guide
-Claude
-from a business requirement to validated process XML.
+Engine with Claude. The plugin gives Claude the public Petriflow MCP connector and three skills that guide it from a
+business requirement to validated process XML. How to add it is described at https://ai.petriflow.org/#claude-plugin.
 
 ## What you get
 
@@ -17,21 +16,11 @@ from a business requirement to validated process XML.
 - **Skill `create-action`**: writes and validates the Groovy code of one action inside a process.
 - **Skill `verify-process`**: validates a process and proposes fixes for what the validator reports.
 
-The skills work in a project folder (Claude Code, Cowork) and in a plain chat, where Claude gives every process as a
-complete XML block for you to save.
+## Where it works
 
-## Install
-
-**Claude Code**
-
-```
-/plugin marketplace add petriflow/petriflow.ai
-/plugin install petriflow@petriflow
-```
-
-**claude.ai and the Claude desktop app**: open **Customize › Plugins**, choose **Add marketplace**, enter
-`petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **Petriflow MCP** connector
-under **Connectors**. The server needs no account and no sign-in.
+- **Claude Code and Cowork:** the connector loads with the plugin, and the skills work in your project folder.
+- **claude.ai chat and the Claude desktop app:** the connector is listed under **Connectors** on the plugin's page and needs
+  no account or sign-in. Without a project folder, Claude gives every process as a complete XML block for you to save.
 
 ## Use it
 
@@ -41,8 +30,7 @@ Ask in your own words, for example:
 - "Add an action that computes the total when the price or the quantity changes."
 - "Validate this process and fix what is wrong."
 
-The plugin writes and validates process files. It does not deploy them: Claude ends with the steps to upload the files
-to
+The plugin writes and validates process files. It does not deploy them: Claude ends with the steps to upload the files to
 your Netgrif Application Engine.
 
 ## Data and privacy
@@ -56,17 +44,9 @@ The same statement is published at [ai.petriflow.org](https://ai.petriflow.org/#
   through an ingress.
 - **What is stored:** nothing, except application packaging batches, which are temporary and deleted automatically when
   they expire.
-- **Logs and telemetry** stay on the server and are kept for 30 days. Logs contain the client IP address; the content
-  you
+- **Logs and telemetry** stay on the server and are kept for 30 days. Logs contain the client IP address; the content you
   send is never written to the logs.
 - **Use:** the data is not given to third parties, not used for marketing and not used by Netgrif for any other purpose.
-
-## Self-hosting
-
-The server is open source. To use your own deployment, first uninstall (or disable) this plugin: while it is installed,
-its public server stays connected next to yours. Then connect your client to your server's `/mcp` endpoint directly: the
-server offers the same tools and serves the same skills over MCP. See the
-[documentation](https://github.com/petriflow/petriflow.ai/blob/main/docs/getting-started/connect-a-client.md).
 
 ## License and support
 

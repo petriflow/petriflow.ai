@@ -1,9 +1,9 @@
 ---
 name: create-process
 description: Designs and writes Petriflow process XML for the Netgrif Application Engine (NAE), as one process or a set of cooperating processes, from a business requirement. Use when the user asks to create, model, design or change a workflow, business process, approval flow, Petri net or Petriflow process (processes/*.xml), to create a new application in processes/, or to split an application into several processes. Not for writing a single action's Groovy code (use create-action), for the application menu (a menu import process, outside this skill) or for only validating a process (use verify-process).
-compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
+compatibility: Requires the Petriflow MCP server and its tools (the public server or a self-hosted one).
 metadata:
-  version: 0.3.1
+  version: 0.3.2
 ---
 
 # Create Petriflow Process
@@ -77,8 +77,6 @@ changes:
 - **No hashes.** Skip the git hash check and write `-` in the `Hash` column.
 - **Validate the text.** `validate_process` takes the XML text: validate the
   exact block you give the user, before you give it (step 8).
-- **No subagents.** When the client cannot start a subagent, write the actions
-  inline and skip the subagent question of step 7.
 - **Hand-off.** "Files" in the Next steps lists the blocks and the paths to
   save them under.
 
@@ -103,7 +101,7 @@ changes:
       roles) and data-centric processes; reuse them instead of creating
       duplicates.
     - When changing an existing process, note its current `<version>`. When
-      the workspace is a git repository, compare `git hash-object` of the file
+      the workspace is a git repository, compare the git object hash of the file
       with the `Hash` column of the application `README.md`: a difference means
       the user edited it elsewhere (for example in the Petriflow builder), so
       read the current file and keep their changes.
@@ -162,14 +160,8 @@ changes:
    exactly the roles approved there (see Global roles). Channels and taskRef
    embedding: see Quick reference. Set `<version>` by the rule in Critical
    rules.
-7. **Actions.** Before the first action, ask the user once per session:
-   "Should the actions be written by a subagent, or inline here?" Ask it also
-   for one short action, and do not answer it for the user; if they already
-   said how they want it, follow that. When
-   the architecture contains actions, put the question into the architecture
-   message (step 5) so that it costs no extra turn. Then, for
-   each action, use the `create-action` skill (in a subagent if chosen) and
-   pass: process file path, event and phase, what the action must do, and the
+7. **Actions.** For each action, use the `create-action` skill and pass:
+   process file path, event and phase, what the action must do, and the
    ids of fields/transitions/processes it uses.
 8. **Validate regularly** with the `verify-process` skill (`validate_process`)
    after each process file is written or changed, and after each batch of
@@ -183,9 +175,8 @@ changes:
 10. **Application README.** Create or update `processes/<app_name>/README.md`
     for every application you touched (template below), including the process
     map: update it whenever a process, channel or reference changes. When the
-    workspace is a git repository, write the `Hash` of every process file (first 8 characters of
-    `git hash-object <file>`) once per task, after
-    validation passes.
+    workspace is a git repository, write the `Hash` of every process file (the first 8 characters of the
+    file's git object hash) once per task, after validation passes.
 11. **Report and hand-off** (see Output). End the last message with the
     "Next steps" block from Hand-off to the user below.
 
@@ -300,7 +291,7 @@ flowchart LR
 
 <process id used, and how (caseRef, taskRef, creates case, channel), or "None.">
 
-## Deploy order
+## Dependency order
 
 1. <process ids, referenced processes first; processes in a cycle on one line,
    e.g. `app/gap, app/tap (cycle: creates case, channels counter and finish)`>
@@ -309,7 +300,7 @@ flowchart LR
 Kind is `data-centric`, `process-centric` (R3) or `standalone` (a process with
 no links to other cases).
 
-Hash is the first 8 characters of `git hash-object processes/<app_name>/<file>`
+Hash is the first 8 characters of the git object hash of the process file
 (or `-` outside a git repository). It tracks the file content only; it is not the
 process `<version>`. Every process file of the application has a row, including a
 menu import process, if there is one.
@@ -332,16 +323,17 @@ Process map rules (a Mermaid diagram, rendered by GitHub):
 - A single process without links is one node and no arrows.
 - The map, "Channels" and "Dependencies on other applications" must agree.
 
-Deploy order: the engine accepts a process even when the processes it uses
-are not deployed yet, but its cases do not work as intended without them. So
-the order is a recommendation, and one thing is required: every process in the
-list, including those of other applications, is deployed before the first case
-is created. Recommended order: data-centric processes first (they reference
-nothing outside themselves, R3), then the targets of the arrows before the
-processes that point to them. Processes that point to each other, directly or
-through others (a coordinator that creates per-user cases which send it a
-channel back, e.g. GAP and TAP), form a cycle: write them as one step on one
-line with the reason; their order within the step does not matter.
+Dependency order: the order in which the processes of the application, and those of
+other applications it uses, depend on each other. It is the order to validate
+them in and the order the user should upload them in: a case does not work as
+intended while a process it uses is missing, so every process in the list is
+present before the first case is created. Write the data-centric processes
+first (they reference nothing outside themselves, R3), then the targets of the
+arrows before the processes that point to them. Processes that point to each
+other, directly or through others (a coordinator that creates per-user cases
+which send it a channel back, e.g. GAP and TAP), form a cycle: write them as
+one step on one line with the reason; their order within the step does not
+matter.
 
 ## Form layout
 
@@ -565,15 +557,15 @@ language and in plain words:
 1. **Files:** the process files and application READMEs you wrote, with their
    paths.
 2. **Try it on your engine:** upload the process files in the **Workflow** view
-   of the Netgrif Application Engine, in the "Deploy order" of the README.
+   of the Netgrif Application Engine, in the "Dependency order" of the README.
    Upload all of them, also those of other applications it lists, before you
    create the first case: a case does not work as intended while a process it
    uses is missing. For an application package: `generate_app_manifest`
    returns the application's `manifest.xml` as XML text (it writes no file and
    builds no ZIP); save that text as `manifest.xml` next to the process files.
-   The ZIP itself is built by the packaging endpoint of the Petriflow MCP
-   server (`POST /applications/package` on the same host as its `/mcp`
-   endpoint) from the process files, with or without that manifest.
+   The ZIP itself is built by the application packaging feature of the
+   Petriflow MCP server from the process files, with or without that
+   manifest.
 3. **What to check:** the first task to open and what to fill in, and the role
    checks (R6) to run with one user per role. Describe only steps you checked
    in the process.
@@ -586,7 +578,7 @@ Never write that a process is deployed or that it was run on an engine.
 - Writing XML before the user approved the architecture, or presenting the
   architecture and writing the XML in the same turn, when the user did not ask
   to skip that step.
-- Skipping `validate_process`, or downloading a schema or XSD elsewhere,
+- Skipping `validate_process`, or fetching a schema or XSD from another source,
   without telling the user and without their say-so.
 - Writing a design document or plan (brainstorming, writing plans) whose
   architecture was not run through steps 3 and 5 of this skill.

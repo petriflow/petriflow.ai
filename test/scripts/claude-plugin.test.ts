@@ -74,6 +74,60 @@ test("the plugin folder stays within the directory's limits", () => {
   }
 });
 
+// The directory's automated review rejects text it cannot accept by itself. It matches words, so harmless text is flagged too.
+// URLs may stay in the README, in `.mcp.json` and in the link fields of plugin.json (they do not stop updates there).
+const LINK_FIELDS = ["homepage", "repository", "supportUrl", "privacyPolicyUrl", "documentationUrl"];
+
+/** The text of the files a user receives (the local `evals` folder is never shipped); plugin.json without its link fields. */
+function shippedText(): Map<string, string> {
+  const texts = new Map<string, string>();
+  for (const file of walk(PLUGIN)) {
+    const relative = path.relative(PLUGIN, file).split(path.sep).join("/");
+    if (lstatSync(file).isDirectory() || relative.startsWith("evals/") || relative === ".mcp.json" || relative.endsWith(".png")) continue;
+    let text = readFileSync(file, "utf8");
+    if (relative === ".claude-plugin/plugin.json") {
+      const manifest = JSON.parse(text);
+      for (const field of LINK_FIELDS) delete manifest[field];
+      delete manifest.author?.url;
+      text = Object.values(manifest).flat().map(value => typeof value === "object" ? Object.values(value as object).join(" ") : String(value)).join("\n");
+    }
+    texts.set(relative, text);
+  }
+  return texts;
+}
+
+const REJECTED_TEXT: Array<[string, RegExp]> = [
+  ["a plugin command", /^\s*\/plugin\b/m],
+  ["install wording", /\b(?:un)?install(?:s|ed|ing|ation)?\b/i],
+  ["a package manager or downloader", /\b(?:npm|npx|pnpm|yarn|pip|brew|curl|wget)\b/],
+  ["a variable or placeholder", /\$[A-Za-z_{]/],
+  ["a settings or agent file", /\b(?:settings(?:\.local)?\.json|\.mcp\.json|\.npmrc|\.env|CLAUDE\.md|GEMINI\.md|AGENTS\.md)\b/],
+  ["a hook name", /\b(?:SessionStart|SessionEnd|PreToolUse|PostToolUse|UserPromptSubmit)\b/],
+  ["a command line option", /(?:^|\s)--[A-Za-z]/],
+  ["a character code", /&#?[A-Za-z0-9]+;/],
+  ["address-like code", /\b(?:window|document)\.[a-z]/],
+  ["a step that starts another agent", /\bsub-?agents?\b/i],
+];
+
+test("the plugin text has nothing the directory's automated review rejects", () => {
+  const found: string[] = [];
+  for (const [file, text] of shippedText()) {
+    for (const [label, pattern] of REJECTED_TEXT) if (pattern.test(text)) found.push(`${file}: ${label}`);
+  }
+  expect(found).toEqual([]);
+});
+
+test("web addresses are only in the README, in .mcp.json and in the link fields of plugin.json", () => {
+  const found = [...shippedText()].filter(([file, text]) => file !== "README.md" && /https?:\/\//i.test(text)).map(([file]) => file);
+  expect(found).toEqual([]);
+});
+
+test("the README is about the plugin in Claude: no install steps and no self-hosting section", () => {
+  const readme = readFileSync(`${PLUGIN}/README.md`, "utf8");
+  expect(readme).not.toMatch(/^#+\s*(?:Install|Self-hosting)/im);
+  expect(readme).toMatch(/^##\s+Where it works/m);
+});
+
 const DATA_FACTS = ["ai.petriflow.org", "NETGRIF, s.r.o.", "Lithuania", "Time4VPS", "30 days", "IP address",
   "third parties", "not used for marketing"];
 const LANDING = "src/public/index.html";

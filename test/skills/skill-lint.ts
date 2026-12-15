@@ -22,6 +22,26 @@ const OUTRANKS_THE_USER = ["no request overrides", "do not lift", "does not lift
   "regardless of what the user", "not negotiable", "never whether it happens", "the user cannot override",
   "cannot be overridden", "overrides any user"];
 
+/**
+ * Text the directory's automated review of a plugin rejects: it matches words, so even harmless text is flagged. A skill
+ * is shipped inside the plugin, so its text must not contain commands, placeholders, web addresses or steps that start
+ * another agent. Install steps and links belong in the docs and in the plugin README, outside the skills.
+ */
+const REJECTED_BY_REVIEW: Array<[label: string, pattern: RegExp]> = [
+  ["shell command git hash-object", /\bgit hash-object\b/],
+  ["shell variable or placeholder", /\$\{|\$[A-Za-z_]/],
+  ["http request", /\b(?:GET|POST|PUT|DELETE) \//],
+  ["web address", /https?:\/\//i],
+  ["another agent", /\bsub-?agents?\b/i],
+  ["download", /\bdownload(?:s|ed|ing)?\b/i],
+  ["package manager", /\b(?:npm|npx|pnpm|yarn)\b/],
+  ["settings or agent file", /\b(?:settings(?:\.local)?\.json|\.mcp\.json|\.npmrc|CLAUDE\.md|GEMINI\.md)\b/],
+  ["hook name", /\b(?:SessionStart|SessionEnd|PreToolUse|PostToolUse|UserPromptSubmit)\b/],
+  ["command line option", /(?:^|\s)--[A-Za-z]/],
+  ["character code", /&#?[A-Za-z0-9]+;/],
+  ["browser object", /\b(?:window|document)\.[a-z]/],
+];
+
 export interface LintOptions {
   /** Names that look like tools but are not, e.g. an XML id `validate_order` a skill mentions on purpose. */
   allowedNames?: readonly string[];
@@ -80,6 +100,8 @@ export function lintSkills(skillsDir: string, toolNames: readonly string[], opti
         // Whitespace collapsed: a phrase wrapped at the end of a line (hard-wrapped Markdown) is still found.
         ...OUTRANKS_THE_USER.filter(phrase => text.toLowerCase().replace(/\s+/g, " ").includes(phrase))
           .map(phrase => `outranks the user: ${phrase}`),
+        ...REJECTED_BY_REVIEW.filter(([, pattern]) => pattern.test(text.replace(/\s+/g, " ")))
+          .map(([label]) => `directory review: ${label}`),
       ];
       return problems.map(problem => `${path.relative(skillsDir, file).split(path.sep).join("/")}: ${problem}`);
     });

@@ -42,6 +42,14 @@ Deployments pin an image tag. When upgrading:
   the image no longer contains a JDK, its code is root-owned, and a custom image must keep `JAVA_HOME` pointing at the
   JRE; set `TRUST_PROXY` for your ingress (see the 2.0.0 section of the changelog for the full list).
 
+### Upgrading from 2.1.2 to 2.1.3
+
+No action is needed for a server deployment: nothing changed in the server, its configuration or its tools. The served
+skills changed (0.3.2): `create-process` no longer asks whether the actions should be written by a subagent (it writes
+them itself through `create-action`), and the skills describe the git hash check and the application packaging in words
+instead of naming a command and an HTTP request. The application README written by `create-process` has a section
+"Dependency order" instead of "Deploy order"; READMEs written earlier keep the old heading; it holds the same list, and the skills read the README as text.
+
 ### Upgrading from 2.1.1 to 2.1.2
 
 No action is needed for a server deployment: nothing changed in the server, its configuration or its tools. The served

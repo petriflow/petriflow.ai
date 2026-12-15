@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-15
+
+Patch release for the Claude plugin, after the directory's automated text review. The server, its tools and the deployment
+contract are unchanged; see the [upgrade notes](docs/operations/releases.md).
+
+### Changed
+
+- The plugin README is about the plugin inside Claude: the "Install" and "Self-hosting" sections are gone (setup steps and
+  self-hosting guidance stay in the documentation and on the landing page) and a "Where it works" section describes the
+  plugin in Claude Code, Cowork, claude.ai and the desktop app.
+- Skills 0.3.2: the skill text has no shell command, no placeholder such as `${…}`, no web address and no step that starts
+  another agent. `create-process` writes the actions itself through `create-action` and no longer asks whether to use a
+  subagent; the file hash check and the packaging step are described in words. The README section "Deploy order" is now
+  "Dependency order": the skill does not deploy anything, the order is the one to validate the processes in and to upload
+  them in.
+- The skill lint and a test of the whole plugin folder reject the text the directory's automated review rejects.
+
 ## [2.1.2] - 2026-12-15
 
 Patch release for the skills and the Claude plugin, after the plugin review. The server, its tools and the deployment

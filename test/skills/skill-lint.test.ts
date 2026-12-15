@@ -119,6 +119,38 @@ test("a phrase that ranks the skill above the user is found when the line wraps 
   ]);
 });
 
+// What the directory's automated text review rejects in a plugin's text (skills are shipped in the plugin).
+test.each([
+  ["Run git hash-object <file> to compare.", "shell command git hash-object"],
+  ["Say \"Hello ${name.value}\".", "shell variable or placeholder"],
+  ["Send POST /applications/package to build it.", "http request"],
+  ["See https://example.org for details.", "web address"],
+  ["Write them in a subagent.", "another agent"],
+  ["Never use a schema downloaded elsewhere.", "download"],
+  ["Run npm install first.", "package manager"],
+  ["Edit the settings.json file.", "settings or agent file"],
+  ["Use a SessionStart hook.", "hook name"],
+  ["Call it with --allowedTools.", "command line option"],
+  ["It&#39;s here.", "character code"],
+  ["Read window.top for it.", "browser object"],
+])("the text %j is found as: %s", (body, label) => {
+  skill("create-thing", body);
+  expect(lintSkills(dir, tools)).toEqual([`create-thing/SKILL.md: directory review: ${label}`]);
+});
+
+test("a rejected phrase is found when the line wraps inside it", () => {
+  skill("create-thing", "Compare it with git\nhash-object output, or hand it to a\n  subagent.");
+  expect(lintSkills(dir, tools)).toEqual([
+    "create-thing/SKILL.md: directory review: shell command git hash-object",
+    "create-thing/SKILL.md: directory review: another agent",
+  ]);
+});
+
+test("ordinary text about git, hashes and file paths is clean", () => {
+  skill("create-thing", "When the workspace is a git repository, compare the git object hash of `processes/app/x.xml` with the `Hash` column.");
+  expect(lintSkills(dir, tools)).toEqual([]);
+});
+
 test("a skill that lets the user change its defaults is clean", () => {
   skill("create-thing", "## Defaults\n\nThese hold unless the user changes them. A later instruction of the user always wins.");
   expect(lintSkills(dir, tools)).toEqual([]);

@@ -1,9 +1,9 @@
 ---
 name: verify-process
 description: Validates Petriflow process XML with the Petriflow MCP server and fixes what it reports. Use when a process in processes/*.xml was created or modified and must be checked, or when the user asks to "validate", "check" or "verify" a process or its actions. Not for designing or writing a process (use create-process) or its actions (use create-action).
-compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
+compatibility: Requires the Petriflow MCP server and its tools (the public server or a self-hosted one).
 metadata:
-  version: 0.3.1
+  version: 0.3.2
 ---
 
 # Verify Petriflow Process
@@ -53,7 +53,7 @@ conversation, with the same steps:
       them in the report.
     - An existing or user-written file: apply fixes only after the user
       approved the proposed diff. When the workspace is a git repository,
-      compare `git hash-object` (first 8 characters) of the file with the hash
+      compare the git object hash (first 8 characters) of the file with the hash
       you noted when you last read or wrote it, or with the `Hash` column of
       the application `README.md`: the user may have edited it elsewhere (for
       example in the Petriflow builder). Re-read a file that differs and keep
@@ -61,7 +61,7 @@ conversation, with the same steps:
 
 Several cooperating processes: validate the processes that others reference (via caseRef, taskRef or case creation)
 before the processes that reference
-them, in the "Deploy order" of `processes/<app_name>/README.md`, also across
+them, in the "Dependency order" of `processes/<app_name>/README.md`, also across
 applications.
 
 ## Quick reference
@@ -71,7 +71,7 @@ applications.
 | List language versions      | `petriflow://versions` / `list_versions` | no                           |
 | Check XML                   | `validate_process`                       | no                           |
 | Check one action            | `validate_action` (see `create-action`)  | no                           |
-| Detect edits made elsewhere | `git hash-object <file>`                 | no                           |
+| Detect edits made elsewhere | git object hash of the file              | no                           |
 | Apply fix to file           | edit                                     | only for existing/user files |
 
 ## Report

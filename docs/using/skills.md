@@ -28,7 +28,7 @@ files edited elsewhere is skipped.
 `create-process` works with these conventions, which the other two follow:
 
 - An application is a folder `processes/<app_name>/` with process XMLs and a `README.md` (process table, global roles,
-  process map, channels, dependencies, deploy order).
+  process map, channels, dependencies, dependency order).
 - A process id is `<app_name>/<process_name>`, both snake_case, unique across the whole engine deployment, in the file
   `processes/<app_name>/<process_name>.xml`. `validate_process` is called with `appId` set to `<app_name>`.
 - No XML is written before the user approved the architecture, and every process change is validated.

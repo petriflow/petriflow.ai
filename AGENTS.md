@@ -506,6 +506,14 @@ function.
   paths in `plugin.json` (default locations only), no `version` in the marketplace entry.
 - Directory constraints (tested): regular files only (no symlinks, no submodules), no top-level `bin/` (claude.ai refuses
   the plugin), ≤ 512 files, non-image files < 256 KiB, README ≥ 40 words outside code blocks.
+- The directory's automated review rejects text it cannot accept by itself, and it matches words: install steps and `/plugin`
+  commands, shell commands (`git hash-object`), downloads, package managers, variables and placeholders (`$NAME`, `${…}`),
+  names of settings or agent files, hook names, `--options`, character codes (`&#39;`), address-like code (`window.top`),
+  steps that start another agent (a subagent), links that are not plain `[text](target)`. Web addresses are allowed only in
+  `README.md`, `.mcp.json` and the link fields of `plugin.json` (elsewhere they can stop an update once the plugin is live).
+  Skills ship in the plugin, so `REJECTED_BY_REVIEW` in `test/skills/skill-lint.ts` checks them at the source and
+  `claude-plugin.test.ts` checks the whole plugin folder. The plugin README is about the plugin inside Claude (no install
+  steps, no self-hosting section): setup steps and self-hosting guidance live in `docs/` and on the landing page.
 - `homepage` = `https://ai.petriflow.org/#claude-plugin` and `privacyPolicyUrl` = `https://ai.petriflow.org/#privacy`:
   sections of the landing page `src/public/index.html` (the test checks the ids exist). That page is served by every
   deployment, so the plugin and privacy sections say they are about the public server. The data facts (operator

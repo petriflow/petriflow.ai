@@ -1,9 +1,9 @@
 ---
 name: create-action
 description: Writes and validates Petriflow actions, the Groovy code that runs on process events, using the Petriflow Action API. Use when writing or changing an action inside a specific process XML, e.g. "compute the total when the price changes", "create a case when this task finishes", "hide a field after approval", or any reaction to data set/get or task assign/finish/cancel/delegate events. Not for designing a new process or its net (use create-process).
-compatibility: Requires the Petriflow MCP server and its tools (the public server https://ai.petriflow.org/mcp or a self-hosted one).
+compatibility: Requires the Petriflow MCP server and its tools (the public server or a self-hosted one).
 metadata:
-  version: 0.3.1
+  version: 0.3.2
 ---
 
 # Create Petriflow Action
@@ -101,7 +101,7 @@ Event `set` on field `name`, filling `greeting`:
       <![CDATA[
             name: f.name,
             greeting: f.greeting;
-            change greeting value { "Hello **${name.value}**! How are you?" }
+            change greeting value { "Hello **" + name.value + "**! How are you?" }
             ]]>
     </action>
   </actions>
@@ -111,9 +111,8 @@ Event `set` on field `name`, filling `greeting`:
 ## References
 
 Per-method docs with examples (one file each, e.g. `change`, `make`, `setData`,
-`createCase`, `findCase`, `finishTask`):
-https://github.com/petriflow/petriflow/tree/main/docs/actions
-Use them for extra examples; follow the MCP when they disagree.
+`createCase`, `findCase`, `finishTask`): they are in the `docs/actions`
+folder of the Petriflow repository on GitHub. Use them for extra examples; follow the MCP when they disagree.
 
 ## Troubleshooting
 

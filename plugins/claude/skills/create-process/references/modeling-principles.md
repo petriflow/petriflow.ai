@@ -1,9 +1,8 @@
 # Petriflow modeling principles
 
 Source: M. Kimmel, R. Lorenz, *Modeling with Process-Centric Objects: A Case
-Study on the Netgrif Platform* (University of Augsburg), model repository
-https://gitlab.com/uni-a/software-engineering-principles-for-process-centric-modeling.
-The four principles M1–M4 come from it; the paper calls them preliminary. The
+Study on the Netgrif Platform* (University of Augsburg), its model repository on
+GitLab. The four principles M1–M4 come from it; the paper calls them preliminary. The
 complementary rules R1–R6 and Prop. 1 come from the authors' earlier manuscript
 *Software Engineering Principles for Low-Code Process Modeling*. This file
 condenses both into checks an agent can apply, and adds two system-wide rules
