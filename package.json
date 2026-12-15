@@ -27,8 +27,8 @@
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
-    "@fastify/multipart": "^10.1.9",
-    "@fastify/otel": "^1.0.2",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/otel": "^1.0.3",
     "@fastify/static": "^11.0.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.302.0",
@@ -40,7 +40,7 @@
     "@opentelemetry/sdk-metrics": "^3.1.2",
     "@opentelemetry/sdk-node": "^0.302.0",
     "@valkey/valkey-glide": "^2.6.0",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.9",
     "fflate": "^0.8.4",
     "libxmljs5": "^1.4.0",
     "pino": "^10.4.0",
