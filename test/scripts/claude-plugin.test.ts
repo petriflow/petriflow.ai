@@ -56,7 +56,8 @@ test("the repository is a marketplace with the plugin from main", () => {
 });
 
 test("the plugin connects only the public server, over https and without credentials", () => {
-  expect(json(`${PLUGIN}/.mcp.json`)).toEqual({mcpServers: {petriflow: {type: "http", url: MCP_URL}}});
+  // The server key is `petriflow-mcp` (the connector's name "Petriflow MCP"), not `petriflow`, the name of the plugin itself.
+  expect(json(`${PLUGIN}/.mcp.json`)).toEqual({mcpServers: {"petriflow-mcp": {type: "http", url: MCP_URL}}});
 });
 
 test("the plugin folder stays within the directory's limits", () => {

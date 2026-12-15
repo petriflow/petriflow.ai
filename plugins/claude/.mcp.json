@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "petriflow": {
+    "petriflow-mcp": {
       "type": "http",
       "url": "https://ai.petriflow.org/mcp"
     }

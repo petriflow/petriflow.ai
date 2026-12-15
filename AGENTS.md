@@ -490,8 +490,11 @@ function.
 - The repository is a marketplace (`petriflow`) with one plugin (`petriflow`, relative source `./plugins/claude`) for
   Claude Code and claude.ai/Cowork, prepared for Anthropic's plugin directory (submitted as plugin path `plugins/claude`,
   tracking `main`). `main` is production, so everything follows `main`; there is no release branch.
-- `.mcp.json`: only `petriflow` → `https://ai.petriflow.org/mcp`, `type: "http"`, no headers, no `${user_config}` (chat
-  ignores such URLs). Self-hosters connect their server directly; the plugin is for the public server only.
+- `.mcp.json`: only `petriflow-mcp` → `https://ai.petriflow.org/mcp`, `type: "http"`, no headers, no `${user_config}` (chat
+  ignores such URLs). Self-hosters connect their server directly; the plugin is for the public server only. The key is
+  `petriflow-mcp` on purpose: it matches the directory connector "Petriflow MCP" (same URL, so a user with both sees one
+  set of tools) and differs from the plugin's own name `petriflow`. It also names the plugin's `evals/mocks/<server>/`
+  folder and the Claude Code tool prefix `mcp__plugin_petriflow_petriflow-mcp__`.
 - `plugins/claude/skills/` is **generated** from `src/skills` by `pnpm sync:skills` (`scripts/sync-skills.mjs`, `TARGETS`
   lists one directory per vendor plugin; add future vendors there). Never edit the copy; after any change in `src/skills`
   run the sync. `test/scripts/claude-plugin.test.ts` fails on drift.

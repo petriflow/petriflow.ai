@@ -7,7 +7,7 @@ from a business requirement to validated process XML.
 
 ## What you get
 
-- **The `petriflow` connector** (`https://ai.petriflow.org/mcp`): tools for the Petriflow language and its validators.
+- **The Petriflow MCP connector** (`https://ai.petriflow.org/mcp`): tools for the Petriflow language and its validators.
   Claude looks up language versions, the overview, the XSD schema, elements, examples, form components and the Action
   API, reads the modeling principles, validates whole processes and single actions (including their Groovy code), and
   generates an application `manifest.xml`.
@@ -30,7 +30,7 @@ complete XML block for you to save.
 ```
 
 **claude.ai and the Claude desktop app**: open **Customize › Plugins**, choose **Add marketplace**, enter
-`petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **petriflow** connector
+`petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **Petriflow MCP** connector
 under **Connectors**. The server needs no account and no sign-in.
 
 ## Use it

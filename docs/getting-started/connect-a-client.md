@@ -43,7 +43,7 @@ Cowork.
   ```
 
 - **claude.ai and the desktop app:** open **Customize › Plugins**, choose **Add marketplace**, enter
-  `petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **petriflow**
+  `petriflow/petriflow.ai` and add the **Petriflow** plugin. Then open the plugin and connect the **Petriflow MCP**
   connector under **Connectors**; it needs no sign-in.
 
 The plugin always uses the public server. To use your own deployment with Claude, first uninstall (or disable) the
