@@ -23,7 +23,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "dev": "pnpm build && pnpm start",
-    "sync:skills": "node scripts/sync-skills.mjs"
+    "sync:skills": "node scripts/sync-skills.mjs",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@fastify/multipart": "^10.1.9",

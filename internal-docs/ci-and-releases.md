@@ -60,19 +60,38 @@ cluster-mode Valkey tests (`VALKEY_CLUSTER_ADDRESSES`) and the load and capacity
 
 ## Cutting a release
 
-1. Set the version in `package.json`, in `charts/petriflow-mcp-chart/Chart.yaml` (`version` and `appVersion`) **and** in
-   `plugins/claude/.claude-plugin/plugin.json` (`version`), and update `CHANGELOG.md`. A test fails if the chart or the
-   plugin and `package.json` disagree. The Claude plugin reaches users from `main` (the marketplace in this repository and
-   the plugin directory both follow `main`); Claude Code users move to new plugin content when `version` changes.
-2. Commit and push to `main`.
-3. Tag and push:
+1. Write the release notes under `## [Unreleased]` in `CHANGELOG.md` (and, for an upgrade that needs a word, a section
+   "Upgrading from X to Y" in `docs/operations/releases.md`).
+2. Run the release script with the new version:
 
    ```bash
+   pnpm release 2.1.4              # bump, move the notes, run the checks
+   pnpm release 2.1.4 --dry-run    # only show what would change
+   pnpm release 2.1.4 --skip-verify
+   ```
+
+   `scripts/release.mjs` sets the version in `package.json`, in `charts/petriflow-mcp-chart/Chart.yaml` (`version` and
+   `appVersion`) and in `plugins/claude/.claude-plugin/plugin.json`, in the image and chart examples of the README and the
+   documentation (`VERSION_FILES` lists every place and how it names the version), and turns the unreleased notes of the
+   changelog into the section of the new version, dated today (`--date YYYY-MM-DD` to choose another day). It refuses a
+   version that is not newer, a tag that already exists, an empty unreleased section and a document that no longer names
+   the version, and it changes nothing in those cases. Then it runs `pnpm sync:skills --check`, the build, the typecheck,
+   the unit tests, the integration test of the built server, `helm lint` and `claude plugin validate` (the last two are
+   skipped with a note when the tool is missing). It never commits or pushes. A new place that names the version needs a
+   rule in `VERSION_FILES`; `test/scripts/release.test.ts` fails when a document names the version in a way the script
+   does not know. The Claude plugin reaches users from `main` (the marketplace in this repository and the plugin
+   directory both follow `main`); Claude Code users move to new plugin content when the plugin `version` changes.
+3. Review `git diff`, then commit and push to `main`, tag and push (the script prints these commands):
+
+   ```bash
+   git add -A && git commit -m "chore: release 1.0.1"
+   git push origin main
    git tag v1.0.1
    git push origin v1.0.1
    ```
 
-4. Watch the **Release** workflow.
+4. Watch the **Release** workflow. When the plugin text changed, press **Re-validate** in the developer portal
+   (claude.ai/directory/manage) once the release is out and submit the new plugin version.
 
 It performs the same Groovy and Valkey setup and the same build, typecheck, test and no-skips steps, then:
 

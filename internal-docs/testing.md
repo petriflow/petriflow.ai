@@ -50,7 +50,7 @@ starve each other in parallel: `test/integration/**`, `test/abuse/**`, `test/tel
 | `test/telemetry/` | Metrics, spans, Prometheus route, the zero-overhead guarantee, OTLP end to end, the diag logger, the event-loop gauge, and `doc-metrics.test.ts`, which parses the tables and alert queries of `observability.md` and checks every metric name, unit and label against a scrape of the built server |
 | `test/integration/` | Built-server behaviour: singleton registry, shutdown timeline, observability, multi-instance, startup failures (bad config, unusable storage), a two-daemon pool |
 | `test/abuse/` | The abuse suite against the built server (run by hand, see [Load and abuse testing](load-and-abuse-testing.md#abuse-suite)) |
-| `test/scripts/` | Tests of the CI helper scripts and of the Helm chart (`helm-chart.test.ts`, offline: `helm lint` and `helm template` only) |
+| `test/scripts/` | Tests of the CI helper scripts, the release script and of the Helm chart (`helm-chart.test.ts`, offline: `helm lint` and `helm template` only) |
 | `test/helpers/` | Shared fakes (for example a fake Groovy daemon) |
 
 Tests never live under `src/`. `tsconfig.test.json` includes both trees, so test code is type-checked with the source.

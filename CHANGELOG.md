@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pnpm release <version>` (`scripts/release.mjs`) prepares a release: it sets the version everywhere a release names it,
+  moves the unreleased changelog notes under the new version, runs the release checks and prints the git commands. It never
+  commits, tags or pushes.
+
 ## [2.1.3] - 2026-12-15
 
 Patch release for the Claude plugin, after the directory's automated text review. The server, its tools and the deployment

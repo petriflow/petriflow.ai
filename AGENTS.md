@@ -18,6 +18,10 @@ failure mode has a defined status. Keep that when changing code.
 - `pnpm test` — run Vitest once (`vitest run`)
 - `pnpm start` — run the already-built server (`node --enable-source-maps dist/ts/index.js`)
 - `pnpm sync:skills` — copy `src/skills` into the Claude plugin (`--check` only reports drift)
+- `pnpm release <version>` — prepare a release (`scripts/release.mjs`): version in `package.json`, `Chart.yaml`,
+  `plugin.json` and the image/chart examples in the docs (`VERSION_FILES`), the changelog section, then the checks; `--dry-run`
+  only shows the changes. It never commits, tags or pushes (see `internal-docs/ci-and-releases.md`). A new place that names
+  the release version needs a rule in `VERSION_FILES` (`test/scripts/release.test.ts` fails without it).
 
 Package manager is pnpm (Node 26.x). `pnpm-workspace.yaml` allows the `libxmljs5` postinstall build and sets
 `strictDepBuilds: false` because Vite (a Vitest dependency) carries an optional install script of its own.
