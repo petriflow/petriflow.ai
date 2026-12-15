@@ -10,7 +10,7 @@
   "homepage": "https://ai.petriflow.org/#claude-plugin",
   "repository": "https://github.com/petriflow/petriflow.ai",
   "license": "Apache-2.0",
-  "keywords": ["petriflow", "netgrif", "workflow", "bpm", "petri-net", "process-modeling"],
+  "keywords": ["petriflow", "netgrif", "workflow", "bpm", "petri-net", "process-modeling", "pco", "process-centric objects"],
   "supportUrl": "https://github.com/petriflow/petriflow.ai/issues",
   "privacyPolicyUrl": "https://ai.petriflow.org/#privacy",
   "documentationUrl": "https://github.com/petriflow/petriflow.ai/tree/main/plugins/claude#readme"
